@@ -1,36 +1,88 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Next.js Full-Stack Starter Kit
 
-## Getting Started
+Starter kit full-stack modern menggunakan **Next.js App Router**, **TypeScript**, **Prisma ORM + SQLite**, **NextAuth.js (Credentials + bcrypt)**, dan **Tailwind CSS v4**. Siap digunakan sebagai fondasi awal pembangunan aplikasi web dengan pemisahan area publik, panel admin, serta route handlers API.
 
-First, run the development server:
+---
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## Tech Stack
+
+- **Framework**: Next.js 16 (App Router, Turbopack, TypeScript)
+- **Styling**: Tailwind CSS v4 + `lucide-react` (`Plus Jakarta Sans` & `Geist Mono`)
+- **Database & ORM**: Prisma 7 + SQLite (`@prisma/adapter-better-sqlite3`, `better-sqlite3`)
+- **Authentication**: NextAuth.js v4 (`CredentialsProvider`, JWT session dengan validasi user aktif di database) + `bcrypt`
+- **Linting & Typecheck**: ESLint 9 (`eslint-config-next`) + TypeScript 5
+
+---
+
+## Struktur Folder
+
+```text
+app/
+├── (public)/          # Area rute publik & portal pengguna
+├── admin/             # Area panel admin (/admin)
+├── api/               # Route handlers REST API (/api/auth/[...nextauth], /api/health)
+├── globals.css        # Konfigurasi Tailwind CSS v4 & token tema dasar
+└── layout.tsx         # Root layout, Google Fonts, & AuthSessionProvider
+components/
+└── providers/         # React context providers (NextAuth SessionProvider)
+lib/
+├── auth.ts            # Konfigurasi NextAuthOptions & helper session guard
+└── prisma.ts          # Singleton PrismaClient + SQLite adapter
+prisma/
+├── migrations/        # Riwayat migrasi schema SQLite
+├── schema.prisma      # Skema database Prisma (8 tabel relasional)
+├── seed.ts            # Seeder data awal database
+└── clean.ts           # Skrip untuk membersihkan seluruh data database
+types/
+└── next-auth.d.ts     # Module augmentation tipe Session & JWT NextAuth
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+---
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Cara Memulai (Getting Started)
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. **Install dependencies**
 
-## Learn More
+   ```bash
+   npm install
+   ```
 
-To learn more about Next.js, take a look at the following resources:
+2. **Siapkan file `.env`**
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+   Salin `.env.example` menjadi `.env`:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+   ```bash
+   cp .env.example .env
+   ```
 
-## Deploy on Vercel
+   Pastikan variabel berikut terisi:
+   - `DATABASE_URL` — contoh `file:./dev.db`
+   - `NEXTAUTH_URL` — contoh `http://localhost:3000`
+   - `NEXTAUTH_SECRET` — secret string acak untuk enkripsi JWT
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+3. **Generate Prisma Client, Migrasi, & Seed Awal**
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+   ```bash
+   npx prisma generate
+   npx prisma migrate dev
+   npm run db:seed
+   ```
+
+4. **Jalankan Development Server**
+
+   ```bash
+   npm run dev
+   ```
+
+   Buka [http://localhost:3000](http://localhost:3000) pada browser.
+
+---
+
+## Skrip NPM
+
+- `npm run dev` — Menjalankan Next.js development server
+- `npm run build` — Build aplikasi untuk production
+- `npm run start` — Menjalankan server production hasil build
+- `npm run lint` — Memeriksa kualitas kode dengan ESLint
+- `npm run db:seed` — Mengisi database dengan data awal dari `prisma/seed.ts`
+- `npm run db:clean` — Menghapus seluruh data tabel & mereset auto-increment sequence SQLite via `prisma/clean.ts`
