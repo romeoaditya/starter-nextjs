@@ -1,36 +1,98 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# SPMB 2026 — Sistem Penerimaan Mahasiswa / Peserta Didik Baru
 
-## Getting Started
+Aplikasi web full-stack **SPMB (Sistem Penerimaan Mahasiswa / Peserta Didik Baru)** berbasis **Next.js App Router**, **Prisma ORM + SQLite**, **NextAuth.js**, dan **Tailwind CSS v4** dengan pemisahan **Portal Pendaftar (`/daftar`)** dan **Panel Admin (`/admin`)**.
 
-First, run the development server:
+---
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## Tech Stack
+
+- **Framework**: Next.js 16 (App Router, TypeScript)
+- **Styling**: Tailwind CSS v4 + Lucide React (`Plus Jakarta Sans` & `Geist Mono`)
+- **Database & ORM**: Prisma 7 + SQLite (`@prisma/adapter-better-sqlite3`)
+- **Authentication**: NextAuth.js v4 (Credentials Provider, JWT session dengan validasi user aktif di database) + `bcrypt`
+
+---
+
+## Fitur Utama
+
+### 1. Portal Pendaftar (`/daftar`)
+- **Autentikasi & Registrasi**: Login dan pendaftaran akun pendaftar (`/login`, `/register`).
+- **Alur Pendaftaran Berurutan (Step-Gated)**:
+  1. **Biodata (`/daftar/biodata`)**: Form multi-step (Identitas Pribadi, Kontak & Alamat, Sekolah Asal, Data Orang Tua). Menu tahap berikutnya terkunci sampai biodata lengkap.
+  2. **Pilih Jalur & Program Studi (`/daftar/pilih-jalur`)**: Pemilihan jalur seleksi aktif dan program studi tujuan untuk menerbitkan nomor pendaftaran unik (`SPMB-YYYY-XXXXXX`), terkunci setelah dipilih agar 1 akun memiliki 1 pendaftaran aktif.
+  3. **Unggah Berkas (`/daftar/berkas`)**: Upload drag-and-drop & preview untuk 4 dokumen persyaratan (`Pas Foto`, `Kartu Keluarga`, `Ijazah / SKL`, `Akta Kelahiran`) dengan validasi tipe/ukuran maks. 2MB.
+  4. **Pembayaran (`/daftar/pembayaran`)**: Abstraksi `PaymentProvider` dengan implementasi `ManualPaymentProvider` (`INV-YYYY-XXXXXX`), salin nomor rekening tujuan, dan upload bukti transfer.
+  5. **Status & Kelulusan (`/daftar/status`)**: Timeline progres pendaftaran (`Draft` -> `Menunggu Pembayaran` -> `Menunggu Verifikasi` -> `Terverifikasi` -> `Selesai Seleksi`), catatan verifikator, nilai akhir, dan hasil kelulusan.
+
+### 2. Panel Admin (`/admin`)
+- **Dashboard (`/admin/dashboard`)**: Ringkasan 3 jalur seleksi aktif & sisa kuota, statistik pendaftar masuk 7 hari terakhir, antrean verifikasi berkas & pembayaran, kalender jadwal seleksi, dan pendaftaran/pembayaran terbaru.
+- **Master Data (`/admin/master`)**: CRUD modal dialog untuk `jalur_seleksi` dan `program_studi`.
+- **Verifikasi Berkas (`/admin/verifikasi`)**: Tampilan 1 baris per pendaftar yang dapat di-expand untuk validasi (`Approve` / `Reject` beserta alasan penolakan), bersifat final setelah diputuskan.
+- **Pembayaran (`/admin/pembayaran`)**: Verifikasi dan konfirmasi pembayaran manual (`Lunas` / `Gagal`), menyinkronkan status pendaftaran otomatis menjadi `terverifikasi` ketika seluruh berkas valid.
+- **Nilai & Kelulusan (`/admin/nilai`, `/admin/pendaftaran/[id]`)**: Input komponen nilai (`Rapor 30%`, `CBT 50%`, `Wawancara 20%`) dengan perhitungan `nilai_akhir` dan penetapan kelulusan otomatis (**Batas Lulus >= 75**).
+
+---
+
+## Struktur Folder Utama
+
+```text
+app/
+├── (public)/          # Landing page, /login, /register, dan portal /daftar/*
+├── admin/             # Panel admin terproteksi (/admin/*)
+└── api/               # Route handlers REST API (/api/*)
+components/            # Komponen UI reusable, shell layout, modul daftar & admin
+lib/                   # Prisma client, auth guard, payment provider, kalkulasi nilai & status
+prisma/
+├── migrations/        # Migrasi database SQLite
+├── schema.prisma      # Skema 8 entitas SPMB
+├── seed.ts            # Seeder admin, jalur seleksi, dan program studi
+└── clean.ts           # Skrip pembersih seluruh data database
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+---
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Cara Menjalankan Project
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. **Install dependencies**
 
-## Learn More
+   ```bash
+   npm install
+   ```
 
-To learn more about Next.js, take a look at the following resources:
+2. **Konfigurasi Environment Variables**
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+   Salin `.env.example` menjadi `.env`:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+   ```bash
+   cp .env.example .env
+   ```
 
-## Deploy on Vercel
+   Isi `DATABASE_URL`, `NEXTAUTH_URL`, dan `NEXTAUTH_SECRET` pada `.env`.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+3. **Generate Prisma Client, Migrasi, & Seed Database**
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+   ```bash
+   npx prisma generate
+   npx prisma migrate dev
+   npm run db:seed
+   ```
+
+4. **Jalankan Server Development**
+
+   ```bash
+   npm run dev
+   ```
+
+   Buka [http://localhost:3000](http://localhost:3000) di browser.
+
+---
+
+## Akun Default & Skrip NPM
+
+- **Admin Seed**: `admin@spmb.ac.id` / `admin123` (ubah kata sandi setelah setup atau melalui halaman `/admin/pengaturan`).
+- **Skrip tersedia**:
+  - `npm run dev` — Menjalankan server development Next.js
+  - `npm run build` — Build aplikasi untuk production
+  - `npm run lint` — Menjalankan ESLint
+  - `npm run db:seed` — Mengisi data awal (admin, jalur seleksi, program studi)
+  - `npm run db:clean` — Menghapus seluruh isi tabel & mereset sequence SQLite
