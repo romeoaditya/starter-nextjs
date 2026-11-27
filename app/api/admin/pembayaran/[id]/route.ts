@@ -39,7 +39,12 @@ export async function PUT(
 
     const existing = await prisma.pembayaran.findUnique({
       where: { id },
-      select: { id: true, metode_pembayaran: true },
+      select: {
+        id: true,
+        metode_pembayaran: true,
+        status_bayar: true,
+        bukti_bayar_path: true,
+      },
     });
 
     if (!existing) {
@@ -49,9 +54,30 @@ export async function PUT(
       );
     }
 
-    const provider = getPaymentProvider(
-      existing.metode_pembayaran === "midtrans" ? "midtrans" : "manual"
-    );
+    if (existing.status_bayar !== "pending") {
+      return NextResponse.json(
+        { error: "Status pembayaran ini sudah final dan tidak dapat diubah." },
+        { status: 409 }
+      );
+    }
+
+    if (!existing.bukti_bayar_path) {
+      return NextResponse.json(
+        {
+          error:
+            "Konfirmasi admin hanya tersedia setelah pendaftar mengunggah bukti transfer.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const method =
+      existing.metode_pembayaran === "qris"
+        ? "qris"
+        : existing.metode_pembayaran === "midtrans"
+          ? "midtrans"
+          : "manual";
+    const provider = getPaymentProvider(method);
     const updated = await provider.confirmPayment(
       existing.id,
       statusBayar as PaymentConfirmStatus

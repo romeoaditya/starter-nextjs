@@ -67,6 +67,7 @@ export async function POST(request: Request) {
     const updated = await prisma.pembayaran.update({
       where: { id: pembayaran.id },
       data: {
+        metode_pembayaran: "manual",
         bukti_bayar_path: saved.filePath,
         status_bayar: "pending",
       },

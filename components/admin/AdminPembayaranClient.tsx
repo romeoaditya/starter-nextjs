@@ -152,8 +152,8 @@ export function AdminPembayaranClient({
                       <StatusBadge status={pay.status_bayar} />
                     </td>
                     <td className="px-5 py-3.5">
-                      <div className="flex justify-end gap-2">
-                        {pay.status_bayar !== "lunas" && (
+                      <div className="flex items-center justify-end gap-2">
+                        {pay.status_bayar === "pending" && pay.bukti_bayar_path && (
                           <Button
                             type="button"
                             size="sm"

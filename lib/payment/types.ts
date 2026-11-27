@@ -1,4 +1,4 @@
-export type PaymentMethod = "manual" | "midtrans";
+export type PaymentMethod = "manual" | "qris" | "midtrans";
 export type PaymentConfirmStatus = "lunas" | "gagal";
 
 export interface PaymentRecord {

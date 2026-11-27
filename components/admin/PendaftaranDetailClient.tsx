@@ -137,6 +137,24 @@ export function PendaftaranDetailClient({
     data.nilai_seleksi?.catatan_penguji ?? ""
   );
 
+  function handleScoreChange(raw: string, setter: (val: string) => void) {
+    const normalized = raw.replace(",", ".");
+    if (normalized === "") {
+      setter("");
+      return;
+    }
+    if (!/^\d*\.?\d{0,2}$/.test(normalized)) {
+      return;
+    }
+    const num = Number(normalized);
+    if (!Number.isFinite(num)) return;
+    if (num > 100) {
+      setter("100");
+      return;
+    }
+    setter(normalized);
+  }
+
   const raporNum = Number(nilaiRapor);
   const cbtNum = Number(nilaiCbt);
   const wawancaraNum = Number(nilaiWawancara);
@@ -146,7 +164,13 @@ export function PendaftaranDetailClient({
     nilaiWawancara !== "" &&
     Number.isFinite(raporNum) &&
     Number.isFinite(cbtNum) &&
-    Number.isFinite(wawancaraNum);
+    Number.isFinite(wawancaraNum) &&
+    raporNum >= 0 &&
+    raporNum <= 100 &&
+    cbtNum >= 0 &&
+    cbtNum <= 100 &&
+    wawancaraNum >= 0 &&
+    wawancaraNum <= 100;
   const previewNilaiNum = canPreviewNilaiAkhir
     ? hitungNilaiAkhir(raporNum, cbtNum, wawancaraNum)
     : null;
@@ -252,6 +276,21 @@ export function PendaftaranDetailClient({
     e.preventDefault();
     setError("");
     setSuccess("");
+
+    const scores = [
+      { label: "Rapor", val: nilaiRapor },
+      { label: "CBT", val: nilaiCbt },
+      { label: "Wawancara", val: nilaiWawancara },
+    ];
+    for (const item of scores) {
+      if (item.val === "") continue;
+      const n = Number(item.val);
+      if (!Number.isFinite(n) || n < 0 || n > 100) {
+        setError(`Nilai ${item.label} harus di antara 0 sampai 100.`);
+        return;
+      }
+    }
+
     setBusyKey("nilai");
     try {
       const res = await fetch(`/api/nilai/${data.id}`, {
@@ -559,7 +598,7 @@ export function PendaftaranDetailClient({
                       )}
                     </div>
 
-                    {pay.status_bayar !== "lunas" && (
+                    {pay.status_bayar === "pending" && pay.bukti_bayar_path ? (
                       <div className="flex flex-wrap gap-2">
                         <Button
                           type="button"
@@ -571,21 +610,23 @@ export function PendaftaranDetailClient({
                         >
                           Konfirmasi Lunas
                         </Button>
-                        {pay.status_bayar === "pending" && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="danger"
-                            disabled={busyKey === `pay-${pay.id}`}
-                            onClick={() =>
-                              void handleConfirmPayment(pay.id, "gagal")
-                            }
-                          >
-                            Tolak
-                          </Button>
-                        )}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="danger"
+                          disabled={busyKey === `pay-${pay.id}`}
+                          onClick={() =>
+                            void handleConfirmPayment(pay.id, "gagal")
+                          }
+                        >
+                          Tolak
+                        </Button>
                       </div>
-                    )}
+                    ) : pay.status_bayar === "pending" ? (
+                      <span className="text-xs font-medium text-slate-400">
+                        Menunggu pendaftar membayar / unggah bukti
+                      </span>
+                    ) : null}
                   </div>
                 ))}
               </div>
@@ -678,12 +719,12 @@ export function PendaftaranDetailClient({
                     Rapor (30%)
                   </label>
                   <input
-                    type="number"
-                    step="0.01"
-                    min={0}
-                    max={100}
+                    type="text"
+                    inputMode="decimal"
                     value={nilaiRapor}
-                    onChange={(e) => setNilaiRapor(e.target.value)}
+                    onChange={(e) =>
+                      handleScoreChange(e.target.value, setNilaiRapor)
+                    }
                     placeholder="0–100"
                     className={INPUT_CLASS}
                   />
@@ -693,12 +734,12 @@ export function PendaftaranDetailClient({
                     CBT (50%)
                   </label>
                   <input
-                    type="number"
-                    step="0.01"
-                    min={0}
-                    max={100}
+                    type="text"
+                    inputMode="decimal"
                     value={nilaiCbt}
-                    onChange={(e) => setNilaiCbt(e.target.value)}
+                    onChange={(e) =>
+                      handleScoreChange(e.target.value, setNilaiCbt)
+                    }
                     placeholder="0–100"
                     className={INPUT_CLASS}
                   />
@@ -708,12 +749,12 @@ export function PendaftaranDetailClient({
                     Wawancara (20%)
                   </label>
                   <input
-                    type="number"
-                    step="0.01"
-                    min={0}
-                    max={100}
+                    type="text"
+                    inputMode="decimal"
                     value={nilaiWawancara}
-                    onChange={(e) => setNilaiWawancara(e.target.value)}
+                    onChange={(e) =>
+                      handleScoreChange(e.target.value, setNilaiWawancara)
+                    }
                     placeholder="0–100"
                     className={INPUT_CLASS}
                   />

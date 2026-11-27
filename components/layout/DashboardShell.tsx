@@ -265,10 +265,10 @@ export function DashboardShell({
   }
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] text-[#1e293b]">
+    <div className="min-h-screen bg-[#f8fafc] text-[#1e293b] print:min-h-0 print:bg-white">
       {/* Fixed Desktop Dark Rounded Sidebar */}
       <aside
-        className={`fixed bottom-4 left-4 top-4 z-30 hidden flex-col justify-between rounded-3xl bg-[#1e293b] text-white shadow-lg transition-all duration-200 lg:flex ${
+        className={`fixed bottom-4 left-4 top-4 z-30 hidden flex-col justify-between rounded-3xl bg-[#1e293b] text-white shadow-lg transition-all duration-200 lg:flex print:hidden ${
           collapsed ? "w-[82px] p-3.5" : "w-[248px] p-5"
         }`}
       >
@@ -419,12 +419,12 @@ export function DashboardShell({
 
       {/* Right Workspace Content (offset by fixed sidebar on desktop) */}
       <div
-        className={`flex min-h-screen flex-col p-4 transition-all duration-200 sm:p-5 lg:py-5 lg:pr-6 ${
+        className={`flex min-h-screen flex-col p-4 transition-all duration-200 sm:p-5 lg:py-5 lg:pr-6 print:min-h-0 print:p-0 ${
           collapsed ? "lg:pl-[116px]" : "lg:pl-[284px]"
         }`}
       >
         {/* Top Bar */}
-        <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
+        <header className="mb-6 flex flex-wrap items-center justify-between gap-4 print:hidden">
           <div className="flex items-center gap-3">
             <button
               type="button"

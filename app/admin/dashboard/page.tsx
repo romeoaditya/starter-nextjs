@@ -85,7 +85,10 @@ export default async function AdminDashboardPage() {
       take: 4,
     }),
     prisma.pembayaran.findMany({
-      where: { status_bayar: "pending" },
+      where: {
+        status_bayar: "pending",
+        bukti_bayar_path: { not: null },
+      },
       include: {
         pendaftaran: {
           select: {

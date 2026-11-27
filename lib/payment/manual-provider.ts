@@ -31,7 +31,11 @@ async function generateKodeInvoice(): Promise<string> {
 }
 
 export class ManualPaymentProvider implements PaymentProvider {
-  readonly method = "manual" as const;
+  readonly method: "manual" | "qris";
+
+  constructor(method: "manual" | "qris" = "manual") {
+    this.method = method;
+  }
 
   async createPayment(
     pendaftaranId: number,

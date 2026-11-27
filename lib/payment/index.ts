@@ -12,8 +12,8 @@ export { ManualPaymentProvider } from "@/lib/payment/manual-provider";
 export function getPaymentProvider(
   method: PaymentMethod = "manual"
 ): PaymentProvider {
-  if (method === "manual") {
-    return new ManualPaymentProvider();
+  if (method === "manual" || method === "qris") {
+    return new ManualPaymentProvider(method);
   }
   throw new Error(`Provider pembayaran "${method}" belum diaktifkan.`);
 }

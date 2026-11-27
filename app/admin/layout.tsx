@@ -24,7 +24,12 @@ export default async function AdminLayout({
 
   const [pendingBerkas, pendingPembayaran] = await Promise.all([
     prisma.berkasPendaftar.count({ where: { status_validasi: "menunggu" } }),
-    prisma.pembayaran.count({ where: { status_bayar: "pending" } }),
+    prisma.pembayaran.count({
+      where: {
+        status_bayar: "pending",
+        bukti_bayar_path: { not: null },
+      },
+    }),
   ]);
 
   const navItems: DashboardNavItem[] = [
