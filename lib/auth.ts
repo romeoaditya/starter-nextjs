@@ -34,13 +34,13 @@ export const authOptions: NextAuthOptions = {
         }
 
         const isPasswordValid = await bcrypt.compare(password, user.password);
-
         if (!isPasswordValid) {
           return null;
         }
 
         return {
           id: String(user.id),
+          name: user.nama,
           email: user.email,
           role: user.role,
         };
@@ -80,8 +80,11 @@ export async function getAuthSession() {
     where: { id: userId },
     select: {
       id: true,
+      nama: true,
       email: true,
       role: true,
+      asal_sekolah: true,
+      no_hp: true,
       is_active: true,
     },
   });
@@ -95,9 +98,11 @@ export async function getAuthSession() {
     user: {
       ...session.user,
       id: String(dbUser.id),
+      name: dbUser.nama,
       email: dbUser.email,
       role: dbUser.role,
     },
+    dbUser,
   };
 }
 
@@ -116,24 +121,13 @@ export async function checkAdminApiAuth() {
   return { ok: true as const, session };
 }
 
-export async function getCurrentPendaftar() {
+export async function getCurrentApplicant() {
   const session = await getAuthSession();
   if (!session?.user || session.user.role !== "pendaftar") {
     return null;
   }
-
-  const userId = Number(session.user.id);
-  if (!Number.isInteger(userId)) {
-    return null;
-  }
-
-  const pendaftar = await prisma.pendaftar.findUnique({
-    where: { user_id: userId },
-  });
-
-  if (!pendaftar) {
-    return null;
-  }
-
-  return { session, pendaftar };
+  return {
+    session,
+    user: session.dbUser,
+  };
 }

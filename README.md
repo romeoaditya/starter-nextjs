@@ -30,7 +30,7 @@ lib/
 └── prisma.ts          # Singleton PrismaClient + SQLite adapter
 prisma/
 ├── migrations/        # Riwayat migrasi schema SQLite
-├── schema.prisma      # Skema database Prisma (8 tabel relasional)
+├── schema.prisma      # Skema database Prisma (6 tabel relasional)
 ├── seed.ts            # Seeder data awal database
 └── clean.ts           # Skrip untuk membersihkan seluruh data database
 types/
