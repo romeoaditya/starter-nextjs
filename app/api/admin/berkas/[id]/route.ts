@@ -1,9 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { checkAdminApiAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { syncPendaftaranAfterApprovalOrPayment } from "@/lib/pendaftaran-status";
+import { recomputeStatusVerifikasi } from "@/lib/pendaftaran-status";
+import { VALIDATION_LIMITS } from "@/lib/validation";
 
-const ALLOWED_VALIDASI = ["valid", "ditolak", "menunggu"] as const;
+const ALLOWED_VALIDASI = ["Valid", "Ditolak"] as const;
 
 export async function PUT(
   request: NextRequest,
@@ -17,80 +18,104 @@ export async function PUT(
   const { id: rawId } = await ctx.params;
   const id = Number(rawId);
   if (!Number.isInteger(id)) {
-    return NextResponse.json({ error: "ID berkas tidak valid." }, { status: 400 });
+    return NextResponse.json(
+      { error: "ID berkas tidak valid." },
+      { status: 400 }
+    );
   }
 
   try {
     const body = await request.json();
-    const statusValidasi = body?.status_validasi;
-    const keteranganTolak =
-      typeof body?.keterangan_tolak === "string"
-        ? body.keterangan_tolak.trim()
-        : "";
+    const rawStatus = body?.status_validasi;
+    const catatan =
+      typeof body?.catatan === "string"
+        ? body.catatan.trim()
+        : typeof body?.keterangan_tolak === "string"
+          ? body.keterangan_tolak.trim()
+          : "";
+
+    const normalizedStatus =
+      rawStatus === "valid" || rawStatus === "Valid"
+        ? "Valid"
+        : rawStatus === "ditolak" || rawStatus === "Ditolak"
+          ? "Ditolak"
+          : null;
 
     if (
-      typeof statusValidasi !== "string" ||
-      !(ALLOWED_VALIDASI as readonly string[]).includes(statusValidasi)
+      !normalizedStatus ||
+      !(ALLOWED_VALIDASI as readonly string[]).includes(normalizedStatus)
     ) {
       return NextResponse.json(
-        { error: "status_validasi tidak valid." },
+        { error: "status_validasi harus bernilai 'Valid' atau 'Ditolak'." },
         { status: 400 }
       );
     }
 
-    if (statusValidasi === "ditolak" && !keteranganTolak) {
-      return NextResponse.json(
-        { error: "Keterangan penolakan wajib diisi jika berkas ditolak." },
-        { status: 400 }
-      );
+    if (normalizedStatus === "Ditolak") {
+      if (catatan.length < VALIDATION_LIMITS.catatanTolakMin) {
+        return NextResponse.json(
+          {
+            error: `Catatan penolakan wajib diisi minimal ${VALIDATION_LIMITS.catatanTolakMin} karakter.`,
+          },
+          { status: 400 }
+        );
+      }
+      if (catatan.length > VALIDATION_LIMITS.catatanTolakMax) {
+        return NextResponse.json(
+          {
+            error: `Catatan penolakan maksimal ${VALIDATION_LIMITS.catatanTolakMax} karakter.`,
+          },
+          { status: 400 }
+        );
+      }
     }
 
-    const existing = await prisma.berkasPendaftar.findUnique({
+    const existing = await prisma.berkasPendaftaran.findUnique({
       where: { id },
-      select: { id: true, status_validasi: true },
+      select: { id: true, status_validasi: true, pendaftaran_id: true },
     });
 
     if (!existing) {
-      return NextResponse.json({ error: "Berkas tidak ditemukan." }, { status: 404 });
+      return NextResponse.json(
+        { error: "Berkas tidak ditemukan." },
+        { status: 404 }
+      );
     }
 
-    if (existing.status_validasi !== "menunggu") {
+    if (existing.status_validasi !== "Menunggu") {
       return NextResponse.json(
-        { error: "Berkas ini sudah divalidasi dan tidak dapat diubah lagi." },
+        { error: "Berkas ini sudah divalidasi sebelumnya." },
         { status: 409 }
       );
     }
 
-    const updated = await prisma.$transaction(async (tx) => {
-      const berkas = await tx.berkasPendaftar.update({
+    const result = await prisma.$transaction(async (tx) => {
+      const berkas = await tx.berkasPendaftaran.update({
         where: { id },
         data: {
-          status_validasi: statusValidasi,
-          keterangan_tolak:
-            statusValidasi === "ditolak" ? keteranganTolak : null,
+          status_validasi: normalizedStatus,
+          catatan: normalizedStatus === "Ditolak" ? catatan : catatan || null,
         },
       });
 
-      if (statusValidasi === "valid") {
-        await syncPendaftaranAfterApprovalOrPayment(tx, berkas.pendaftaran_id);
-      }
+      const statusVerifikasi = await recomputeStatusVerifikasi(
+        tx,
+        berkas.pendaftaran_id
+      );
 
-      return berkas;
+      return { berkas, statusVerifikasi };
     });
 
     return NextResponse.json({
       message: "Status validasi berkas diperbarui.",
-      berkas: updated,
+      berkas: result.berkas,
+      status_verifikasi: result.statusVerifikasi,
     });
-  } catch (err: unknown) {
-    const code =
-      typeof err === "object" && err !== null && "code" in err
-        ? (err as { code?: string }).code
-        : undefined;
-    if (code === "P2025") {
-      return NextResponse.json({ error: "Berkas tidak ditemukan." }, { status: 404 });
-    }
+  } catch (err) {
     console.error("Verify berkas error:", err);
-    return NextResponse.json({ error: "Gagal memvalidasi berkas." }, { status: 500 });
+    return NextResponse.json(
+      { error: "Gagal memvalidasi berkas." },
+      { status: 500 }
+    );
   }
 }

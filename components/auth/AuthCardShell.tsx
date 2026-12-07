@@ -11,10 +11,16 @@ interface AuthCardShellProps {
 }
 
 const CAMPUS_VIEWPORT_BG = {
-  backgroundImage: "url('/campus.png')",
+  backgroundImage: "url('/smktm2.png')",
   backgroundSize: "cover",
   backgroundPosition: "center",
   backgroundAttachment: "fixed",
+} as const;
+
+const CAMPUS_PANEL_BG = {
+  backgroundImage: "url('/smktm2.png')",
+  backgroundSize: "cover",
+  backgroundPosition: "48% 58%",
 } as const;
 
 export function AuthCardShell({
@@ -49,42 +55,42 @@ export function AuthCardShell({
 
       {/* Centered Split-Layout Card with white outer frame */}
       <div className="relative z-10 flex w-full max-w-[460px] overflow-hidden rounded-[28px] border border-slate-200/80 bg-white p-3 shadow-[0_24px_60px_-15px_rgba(15,23,42,0.14)] sm:p-4 md:h-[640px] md:max-w-[980px]">
-        {/* Left Photo Panel (~43%) masking the exact same viewport-aligned campus photo */}
+        {/* Left Photo Panel (~43%) centered directly on the main school facade */}
         <div
           className="relative hidden md:flex md:w-[43%] md:shrink-0 md:flex-col md:justify-between md:overflow-hidden"
           style={{
-            ...CAMPUS_VIEWPORT_BG,
+            ...CAMPUS_PANEL_BG,
             clipPath: "url(#auth-panel-slant)",
           }}
         >
           {/* Subtle top-only dark scrim so text is legible while campus photo stays vivid */}
           <div
-            className="absolute inset-x-0 top-0 h-56 bg-gradient-to-b from-slate-950/65 via-slate-950/25 to-transparent"
+            className="absolute inset-x-0 top-0 h-56 bg-gradient-to-b from-slate-950/75 via-slate-950/35 to-transparent"
             aria-hidden="true"
           />
 
-          {/* Top Content: Eyebrow + Title + Subtitle on left, Oxford logo on right */}
+          {/* Top Content: Eyebrow + Title + Subtitle on left, SMK Tunas Media logo on right */}
           <div className="relative z-10 flex items-start justify-between gap-3 p-6 pr-8 sm:p-7 sm:pr-9">
             <div className="text-left drop-shadow-xs">
               <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/95">
                 Tahun Akademik 2026/2027
               </p>
               <h2 className="mt-1.5 text-[28px] font-extrabold leading-[1.12] tracking-tight text-white">
-                Seleksi Masuk
+                SPMB SMK
                 <br />
-                Mahasiswa Baru
+                Tunas Media
               </h2>
               <p className="mt-2.5 max-w-[235px] text-xs font-medium leading-relaxed text-white/95">
-                Isi biodata, unggah berkas, dan cek hasil seleksi langsung dari
-                rumah.
+                Penerimaan Murid Baru SMK Tunas Media. Pilih jurusan keahlian,
+                unggah berkas, dan cetak kartu peserta online.
               </p>
             </div>
 
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-white/80 bg-white/95 p-1.5 shadow-sm backdrop-blur-xs">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src="/logo-oxford.svg"
-                alt="Logo Oxford"
+                src="/logotm.png"
+                alt="Logo SMK Tunas Media"
                 className="h-full w-auto object-contain"
               />
             </div>
@@ -113,7 +119,7 @@ export function AuthCardShell({
           </div>
 
           <p className="mt-5 text-center text-xs text-slate-400">
-            &copy; 2026 Panitia Penerimaan Mahasiswa Baru
+            &copy; 2026 Panitia SPMB SMK Tunas Media
           </p>
         </div>
       </div>

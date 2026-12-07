@@ -8,126 +8,95 @@ datasource db {
 }
 
 model User {
-  id         Int        @id @default(autoincrement())
-  email      String     @unique
-  password   String
-  role       String     @default("pendaftar")
-  is_active  Boolean    @default(true)
-  created_at DateTime   @default(now())
-  updated_at DateTime   @updatedAt
-  pendaftar  Pendaftar?
+  id           Int           @id @default(autoincrement())
+  nama         String
+  email        String        @unique
+  password     String
+  role         String        @default("pendaftar")
+  asal_sekolah String?
+  no_hp        String?
+  is_active    Boolean       @default(true)
+  created_at   DateTime      @default(now())
+  updated_at   DateTime      @updatedAt
+  pendaftaran  Pendaftaran[]
 
   @@map("users")
 }
 
-model Pendaftar {
-  id              Int           @id @default(autoincrement())
-  user_id         Int           @unique
-  nik             String?       @unique
-  nisn            String?
-  nama_lengkap    String?
-  jenis_kelamin   String?
-  tempat_lahir    String?
-  tanggal_lahir   DateTime?
-  agama           String?
-  no_hp           String?
-  alamat          String?
-  asal_sekolah    String?
-  jurusan_sekolah String?
-  tahun_lulus     Int?
-  nama_ayah       String?
-  nama_ibu        String?
-  pekerjaan_ortu  String?
-  user            User          @relation(fields: [user_id], references: [id], onDelete: Cascade)
-  pendaftaran     Pendaftaran[]
+model Jurusan {
+  id                 Int                 @id @default(autoincrement())
+  kode_jurusan       String              @unique
+  nama_jurusan       String
+  deskripsi          String
+  kata_kunci        String
+  foto_url           String
+  video_url          String
+  kuota              Int                 @default(36)
+  is_aktif           Boolean             @default(true)
+  created_at         DateTime            @default(now())
+  updated_at         DateTime            @updatedAt
+  detail_pendaftaran DetailPendaftaran[]
 
-  @@map("pendaftar")
+  @@map("jurusan")
 }
 
-model JalurSeleksi {
-  id                Int           @id @default(autoincrement())
-  kode_jalur        String        @unique
-  nama_jalur        String
-  tahun_akademik    String
-  biaya_pendaftaran Int
-  tanggal_buka      DateTime
-  tanggal_tutup     DateTime
-  is_aktif          Boolean       @default(true)
-  pendaftaran       Pendaftaran[]
+model Persyaratan {
+  id             Int                 @id @default(autoincrement())
+  kode           String              @unique
+  nama           String
+  wajib          Boolean             @default(true)
+  format         String
+  ukuran_maks_mb Int                 @default(2)
+  keterangan     String?
+  is_aktif       Boolean             @default(true)
+  berkas         BerkasPendaftaran[]
 
-  @@map("jalur_seleksi")
-}
-
-model ProgramStudi {
-  id          Int           @id @default(autoincrement())
-  kode_prodi  String        @unique
-  nama_prodi  String
-  jenjang     String
-  fakultas    String
-  kuota       Int
-  is_aktif    Boolean       @default(true)
-  pendaftaran Pendaftaran[]
-
-  @@map("program_studi")
+  @@map("persyaratan")
 }
 
 model Pendaftaran {
-  id                  Int               @id @default(autoincrement())
-  no_pendaftaran      String            @unique
-  pendaftar_id        Int
-  jalur_id            Int
-  program_studi_id    Int
-  status_pendaftaran  String            @default("draft")
-  status_kelulusan    String            @default("belum_diumumkan")
-  catatan_verifikator String?
-  tanggal_daftar      DateTime          @default(now())
-  pendaftar           Pendaftar         @relation(fields: [pendaftar_id], references: [id], onDelete: Cascade)
-  jalur_seleksi       JalurSeleksi      @relation(fields: [jalur_id], references: [id])
-  program_studi       ProgramStudi      @relation(fields: [program_studi_id], references: [id])
-  pembayaran          Pembayaran[]
-  berkas_pendaftar    BerkasPendaftar[]
-  nilai_seleksi       NilaiSeleksi?
+  id                 Int                 @id @default(autoincrement())
+  no_pendaftaran     String              @unique
+  user_id            Int
+  total_bayar        Int                 @default(0)
+  metode_bayar       String              @default("qris")
+  status_pembayaran  String              @default("Pending")
+  status_verifikasi  String              @default("Menunggu")
+  catatan_admin      String?
+  payment_started_at DateTime?
+  waktu_bayar        DateTime?
+  created_at         DateTime            @default(now())
+  updated_at         DateTime            @updatedAt
+  user               User                @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  detail_pendaftaran DetailPendaftaran[]
+  berkas_pendaftaran BerkasPendaftaran[]
 
   @@map("pendaftaran")
 }
 
-model Pembayaran {
-  id                Int         @id @default(autoincrement())
-  pendaftaran_id    Int
-  kode_invoice      String      @unique
-  jumlah_bayar      Int
-  metode_pembayaran String      @default("manual")
-  bukti_bayar_path  String?
-  status_bayar      String      @default("pending")
-  waktu_bayar       DateTime?
-  created_at        DateTime    @default(now())
-  pendaftaran       Pendaftaran @relation(fields: [pendaftaran_id], references: [id], onDelete: Cascade)
+model DetailPendaftaran {
+  id             Int         @id @default(autoincrement())
+  pendaftaran_id Int
+  jurusan_id     Int
+  pilihan_ke     Int         @default(1)
+  pendaftaran    Pendaftaran @relation(fields: [pendaftaran_id], references: [id], onDelete: Cascade)
+  jurusan        Jurusan     @relation(fields: [jurusan_id], references: [id])
 
-  @@map("pembayaran")
+  @@unique([pendaftaran_id, jurusan_id])
+  @@map("detail_pendaftaran")
 }
 
-model BerkasPendaftar {
-  id              Int         @id @default(autoincrement())
-  pendaftaran_id  Int
-  jenis_berkas    String
-  file_path       String
-  status_validasi String      @default("menunggu")
-  keterangan_tolak String?
-  uploaded_at     DateTime    @default(now())
-  pendaftaran     Pendaftaran @relation(fields: [pendaftaran_id], references: [id], onDelete: Cascade)
+model BerkasPendaftaran {
+  id             Int         @id @default(autoincrement())
+  pendaftaran_id Int
+  persyaratan_id Int
+  file_path      String
+  status_validasi String     @default("Menunggu")
+  catatan        String?
+  uploaded_at    DateTime    @default(now())
+  pendaftaran    Pendaftaran @relation(fields: [pendaftaran_id], references: [id], onDelete: Cascade)
+  persyaratan    Persyaratan @relation(fields: [persyaratan_id], references: [id])
 
-  @@map("berkas_pendaftar")
-}
-
-model NilaiSeleksi {
-  id              Int         @id @default(autoincrement())
-  pendaftaran_id  Int         @unique
-  nilai_rapor     Float?
-  nilai_ujian_cbt Float?
-  nilai_wawancara Float?
-  nilai_akhir     Float?
-  catatan_penguji String?
-  pendaftaran     Pendaftaran @relation(fields: [pendaftaran_id], references: [id], onDelete: Cascade)
-
-  @@map("nilai_seleksi")
+  @@unique([pendaftaran_id, persyaratan_id])
+  @@map("berkas_pendaftaran")
 }

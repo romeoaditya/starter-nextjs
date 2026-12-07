@@ -4,60 +4,75 @@ import {
   type VerifikasiPendaftarRow,
 } from "@/components/admin/VerifikasiBerkasClient";
 
+export const dynamic = "force-dynamic";
+
 export default async function AdminVerifikasiPage() {
   const pendaftaranList = await prisma.pendaftaran.findMany({
     where: {
-      berkas_pendaftar: {
+      berkas_pendaftaran: {
         some: {},
       },
     },
     include: {
-      pendaftar: {
+      user: {
         select: {
-          nama_lengkap: true,
-          user: { select: { email: true } },
+          nama: true,
+          email: true,
+          asal_sekolah: true,
         },
       },
-      jalur_seleksi: { select: { nama_jalur: true } },
-      program_studi: { select: { jenjang: true, nama_prodi: true } },
-      berkas_pendaftar: {
+      detail_pendaftaran: {
+        orderBy: { pilihan_ke: "asc" },
+        include: {
+          jurusan: { select: { nama_jurusan: true } },
+        },
+      },
+      berkas_pendaftaran: {
         orderBy: { uploaded_at: "desc" },
+        include: {
+          persyaratan: {
+            select: { id: true, nama: true, wajib: true, format: true },
+          },
+        },
       },
     },
-    orderBy: { tanggal_daftar: "desc" },
+    orderBy: { created_at: "desc" },
   });
 
   const rows: VerifikasiPendaftarRow[] = pendaftaranList
     .map((p) => {
-      const latestUpload = p.berkas_pendaftar.reduce(
+      const latestUpload = p.berkas_pendaftaran.reduce(
         (latest, b) =>
           b.uploaded_at.getTime() > latest.getTime() ? b.uploaded_at : latest,
-        p.berkas_pendaftar[0]?.uploaded_at ?? p.tanggal_daftar
+        p.berkas_pendaftaran[0]?.uploaded_at ?? p.created_at
       );
 
       return {
         pendaftaranId: p.id,
         no_pendaftaran: p.no_pendaftaran,
-        nama_lengkap: p.pendaftar.nama_lengkap || p.pendaftar.user.email,
-        email: p.pendaftar.user.email,
-        jalur_nama: p.jalur_seleksi.nama_jalur,
-        prodi_nama: `${p.program_studi.jenjang} ${p.program_studi.nama_prodi}`,
-        status_pendaftaran: p.status_pendaftaran,
+        nama: p.user.nama,
+        email: p.user.email,
+        asal_sekolah: p.user.asal_sekolah,
+        jurusan_list: p.detail_pendaftaran.map(
+          (d) => `${d.pilihan_ke}. ${d.jurusan.nama_jurusan}`
+        ),
+        status_verifikasi: p.status_verifikasi,
         latestUploadAt: latestUpload.toISOString(),
-        berkas: p.berkas_pendaftar.map((b) => ({
+        berkas: p.berkas_pendaftaran.map((b) => ({
           id: b.id,
-          jenis_berkas: b.jenis_berkas,
+          persyaratan_nama: b.persyaratan.nama,
+          wajib: b.persyaratan.wajib,
           file_path: b.file_path,
           status_validasi: b.status_validasi,
-          keterangan_tolak: b.keterangan_tolak,
+          catatan: b.catatan,
           uploaded_at: b.uploaded_at.toISOString(),
         })),
       };
     })
     .sort((a, b) => {
       const priority = (row: VerifikasiPendaftarRow) => {
-        if (row.berkas.some((x) => x.status_validasi === "menunggu")) return 0;
-        if (row.berkas.some((x) => x.status_validasi === "ditolak")) return 1;
+        if (row.berkas.some((x) => x.status_validasi === "Menunggu")) return 0;
+        if (row.berkas.some((x) => x.status_validasi === "Ditolak")) return 1;
         return 2;
       };
       const diff = priority(a) - priority(b);

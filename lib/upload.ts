@@ -1,12 +1,11 @@
 import path from "node:path";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, unlink, writeFile } from "node:fs/promises";
 
-export const MAX_UPLOAD_SIZE = 2 * 1024 * 1024; // 2MB
-
-const ALLOWED_MIME_TO_EXT: Record<string, string[]> = {
-  "image/jpeg": ["jpg", "jpeg"],
-  "image/png": ["png"],
-  "application/pdf": ["pdf"],
+const EXT_TO_MIME: Record<string, string[]> = {
+  jpg: ["image/jpeg"],
+  jpeg: ["image/jpeg"],
+  png: ["image/png"],
+  pdf: ["application/pdf"],
 };
 
 function matchesMagicBytes(buf: Buffer, ext: string): boolean {
@@ -36,10 +35,35 @@ function matchesMagicBytes(buf: Buffer, ext: string): boolean {
   return false;
 }
 
+export function normalizeAllowedFormats(formatStr: string): string[] {
+  const raw = formatStr
+    .split(/[,/\s]+/)
+    .map((s) => s.trim().toLowerCase().replace(/^\./, ""))
+    .filter(Boolean);
+  const expanded = new Set<string>();
+  for (const ext of raw) {
+    if (ext === "jpg" || ext === "jpeg") {
+      expanded.add("jpg");
+      expanded.add("jpeg");
+    } else if (ext in EXT_TO_MIME) {
+      expanded.add(ext);
+    }
+  }
+  if (expanded.size === 0) {
+    return ["jpg", "jpeg", "png", "pdf"];
+  }
+  return Array.from(expanded);
+}
+
 export async function validateAndSaveUpload(
   file: File,
   subdir: "berkas" | "pembayaran",
-  filePrefix: string
+  filePrefix: string,
+  options?: {
+    allowedFormats?: string;
+    maxSizeMb?: number;
+    replaceFilePath?: string | null;
+  }
 ): Promise<
   | { ok: true; filePath: string }
   | { ok: false; error: string; status: number }
@@ -48,20 +72,34 @@ export async function validateAndSaveUpload(
     return { ok: false, error: "File wajib dipilih.", status: 400 };
   }
 
-  if (file.size > MAX_UPLOAD_SIZE) {
+  const maxSizeMb =
+    options?.maxSizeMb && options.maxSizeMb > 0 ? options.maxSizeMb : 2;
+  const maxBytes = maxSizeMb * 1024 * 1024;
+  if (file.size > maxBytes) {
     return {
       ok: false,
-      error: "Ukuran file melebihi batas maksimum 2MB.",
+      error: `Ukuran file melebihi batas maksimum ${maxSizeMb}MB.`,
       status: 400,
     };
   }
 
+  const allowedExts = normalizeAllowedFormats(
+    options?.allowedFormats ?? "jpg,png,pdf"
+  );
   const ext = path.extname(file.name).replace(".", "").toLowerCase();
-  const allowedExts = ALLOWED_MIME_TO_EXT[file.type];
-  if (!allowedExts || !allowedExts.includes(ext)) {
+  const validMimes = EXT_TO_MIME[ext];
+
+  if (
+    !allowedExts.includes(ext) ||
+    !validMimes ||
+    !validMimes.includes(file.type)
+  ) {
     return {
       ok: false,
-      error: "Format file hanya diperbolehkan JPG, PNG, atau PDF.",
+      error: `Format file harus ${allowedExts
+        .filter((e) => e !== "jpeg")
+        .map((e) => e.toUpperCase())
+        .join(", ")}.`,
       status: 400,
     };
   }
@@ -72,7 +110,7 @@ export async function validateAndSaveUpload(
   if (!matchesMagicBytes(buffer, ext)) {
     return {
       ok: false,
-      error: "Isi file tidak sesuai dengan format JPG, PNG, atau PDF.",
+      error: "Isi file tidak cocok dengan ekstensi yang dipilih.",
       status: 400,
     };
   }
@@ -81,9 +119,25 @@ export async function validateAndSaveUpload(
   await mkdir(uploadDir, { recursive: true });
 
   const safePrefix = filePrefix.replace(/[^a-zA-Z0-9_-]/g, "_");
-  const safeFileName = `${safePrefix}-${Date.now()}.${ext}`;
+  const safeFileName = `${safePrefix}-${Date.now()}-${Math.random()
+    .toString(36)
+    .slice(2, 7)}.${ext}`;
   const diskPath = path.join(uploadDir, safeFileName);
   await writeFile(diskPath, buffer);
+
+  // Best-effort remove old replaced file inside /uploads/
+  if (options?.replaceFilePath?.startsWith("/uploads/")) {
+    const oldDiskPath = path.join(
+      process.cwd(),
+      "public",
+      options.replaceFilePath.replace(/^\/+/, "")
+    );
+    try {
+      await unlink(oldDiskPath);
+    } catch {
+      // Ignore if old file already missing
+    }
+  }
 
   return { ok: true, filePath: `/uploads/${subdir}/${safeFileName}` };
 }

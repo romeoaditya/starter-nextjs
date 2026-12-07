@@ -3,364 +3,393 @@ import { redirect } from "next/navigation";
 import {
   AlertCircle,
   ArrowRight,
-  Award,
   Check,
   Clock,
-  ExternalLink,
-  FileText,
+  CreditCard,
+  FileCheck2,
+  GraduationCap,
+  ShieldCheck,
   X,
 } from "lucide-react";
-import { getCurrentPendaftar } from "@/lib/auth";
-import { getApplicantFlowState } from "@/lib/daftar-guard";
+import { getCurrentApplicant } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import {
-  REQUIRED_BERKAS,
-  formatRupiah,
-  formatTanggal,
-  normalizeJenisBerkas,
-} from "@/lib/spmb";
+import { PrintButton } from "@/components/daftar/PrintButton";
+import { formatRupiah, formatTanggal } from "@/lib/spmb";
+
+export const dynamic = "force-dynamic";
 
 const TIMELINE_STEPS = [
-  { key: "draft", label: "Draft" },
-  { key: "menunggu_pembayaran", label: "Menunggu Pembayaran" },
-  { key: "menunggu_verifikasi", label: "Menunggu Verifikasi" },
-  { key: "terverifikasi", label: "Terverifikasi" },
-  { key: "selesai_seleksi", label: "Selesai Seleksi" },
+  { key: "jurusan", label: "Pilih Jurusan" },
+  { key: "berkas", label: "Unggah Berkas" },
+  { key: "verifikasi", label: "Verifikasi Admin" },
+  { key: "pembayaran", label: "Pembayaran" },
+  { key: "kartu", label: "Kartu Peserta" },
 ];
 
-function getStepIndex(status: string): number {
-  if (status === "ditolak") return 2; // rejected during verification step
-  const idx = TIMELINE_STEPS.findIndex((s) => s.key === status);
-  return idx === -1 ? 0 : idx;
-}
-
 export default async function StatusPage() {
-  const ctx = await getCurrentPendaftar();
+  const ctx = await getCurrentApplicant();
   if (!ctx) {
     redirect("/login");
   }
 
-  const flow = await getApplicantFlowState(ctx.pendaftar);
-  if (!flow.biodataReady) {
-    redirect("/daftar/biodata");
-  }
-  if (!flow.hasPendaftaran) {
-    redirect("/daftar/pilih-jalur");
+  const [pendaftaran, requiredCount] = await Promise.all([
+    prisma.pendaftaran.findFirst({
+      where: { user_id: ctx.user.id },
+      include: {
+        user: {
+          select: {
+            nama: true,
+            email: true,
+            asal_sekolah: true,
+            no_hp: true,
+          },
+        },
+        detail_pendaftaran: {
+          orderBy: { pilihan_ke: "asc" },
+          include: {
+            jurusan: {
+              select: {
+                id: true,
+                kode_jurusan: true,
+                nama_jurusan: true,
+              },
+            },
+          },
+        },
+        berkas_pendaftaran: {
+          orderBy: { uploaded_at: "asc" },
+          include: {
+            persyaratan: {
+              select: { id: true, nama: true, wajib: true },
+            },
+          },
+        },
+      },
+      orderBy: { created_at: "desc" },
+    }),
+    prisma.persyaratan.count({
+      where: { is_aktif: true, wajib: true },
+    }),
+  ]);
+
+  if (!pendaftaran) {
+    return (
+      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-xs">
+        <GraduationCap
+          className="mx-auto h-10 w-10 text-slate-400"
+          aria-hidden="true"
+        />
+        <h2 className="mt-3 text-lg font-bold text-[#1e293b]">
+          Belum Ada Pendaftaran SPMB
+        </h2>
+        <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
+          Pilih maksimal 2 kompetensi keahlian (jurusan) terlebih dahulu untuk
+          memulai pendaftaran dan mendapatkan nomor pendaftaran.
+        </p>
+        <div className="mt-6">
+          <Link
+            href="/daftar/jurusan"
+            className="btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold"
+          >
+            Pilih Jurusan Sekarang
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+        </div>
+      </div>
+    );
   }
 
-  const pendaftaranList = await prisma.pendaftaran.findMany({
-    where: { pendaftar_id: ctx.pendaftar.id },
-    include: {
-      jalur_seleksi: true,
-      program_studi: true,
-      berkas_pendaftar: {
-        orderBy: { uploaded_at: "desc" },
-      },
-      nilai_seleksi: true,
-    },
-    orderBy: { tanggal_daftar: "desc" },
-  });
+  const isRejected = pendaftaran.status_verifikasi === "Ditolak";
+  const isVerified = pendaftaran.status_verifikasi === "Terverifikasi";
+  const isPaid = pendaftaran.status_pembayaran === "Sukses";
+  const uploadedWajibCount = pendaftaran.berkas_pendaftaran.filter(
+    (b) => b.persyaratan.wajib
+  ).length;
+
+  let activeStepIndex = 1;
+  if (uploadedWajibCount >= requiredCount && requiredCount > 0) {
+    activeStepIndex = 2;
+  }
+  if (isVerified) {
+    activeStepIndex = 3;
+  }
+  if (isPaid) {
+    activeStepIndex = 4;
+  }
 
   return (
     <div className="space-y-6">
-
-      {pendaftaranList.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-xs">
-          <FileText className="mx-auto h-10 w-10 text-slate-400" aria-hidden="true" />
-          <h2 className="mt-3 text-lg font-bold text-[#1e293b]">
-            Belum Ada Riwayat Pendaftaran
-          </h2>
-          <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
-            Silakan isi biodata dan pilih jalur seleksi serta program studi
-            untuk memulai pendaftaran.
-          </p>
-          <div className="mt-6 flex flex-wrap justify-center gap-3">
-            <Link
-              href="/daftar/biodata"
-              className="inline-flex items-center gap-2 rounded-[12px] border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              Isi Biodata
-            </Link>
-            <Link
-              href="/daftar/pilih-jalur"
-              className="btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold"
-            >
-              Pilih Jalur &amp; Prodi
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
+      {/* Timeline Progress */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs print:hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+          <div>
+            <span className="font-mono text-xs font-bold text-cyan-700">
+              {pendaftaran.no_pendaftaran}
+            </span>
+            <h2 className="mt-0.5 text-lg font-bold text-[#1e293b]">
+              Progres Pendaftaran &amp; Status Seleksi
+            </h2>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge status={pendaftaran.status_verifikasi} />
+            <StatusBadge status={pendaftaran.status_pembayaran} />
           </div>
         </div>
-      ) : (
-        <div className="space-y-6">
-          {pendaftaranList.map((p) => {
-            const currentIdx = getStepIndex(p.status_pendaftaran);
-            const isRejected = p.status_pendaftaran === "ditolak";
+
+        <ol className="mt-6 grid gap-3 sm:grid-cols-5">
+          {TIMELINE_STEPS.map((step, idx) => {
+            const done = isPaid ? true : idx < activeStepIndex;
+            const current = !isPaid && idx === activeStepIndex;
+            const stepRejected = isRejected && idx === 2;
 
             return (
-              <section
-                key={p.id}
-                className="space-y-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-7"
+              <li
+                key={step.key}
+                className={`rounded-xl border p-3.5 transition ${
+                  stepRejected
+                    ? "border-rose-200 bg-rose-50"
+                    : done
+                      ? "border-emerald-200 bg-emerald-50/70"
+                      : current
+                        ? "border-cyan-300 bg-cyan-50/70"
+                        : "border-slate-200 bg-slate-50/50"
+                }`}
               >
-                {/* Header Info */}
-                <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-5">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <span className="rounded-lg bg-slate-100 px-2.5 py-1 font-mono text-xs font-bold text-[#1e293b]">
-                        {p.no_pendaftaran}
-                      </span>
-                      <span className="text-xs text-slate-400">
-                        Tanggal daftar: {formatTanggal(p.tanggal_daftar)}
-                      </span>
-                    </div>
-                    <h2 className="mt-2.5 text-xl font-bold text-[#1e293b]">
-                      {p.program_studi.jenjang} {p.program_studi.nama_prodi}
-                    </h2>
-                    <p className="mt-0.5 text-sm text-slate-500">
-                      {p.jalur_seleksi.nama_jalur} ({p.jalur_seleksi.tahun_akademik})
-                      &bull; Biaya{" "}
-                      <span className="font-semibold text-slate-700">
-                        {formatRupiah(p.jalur_seleksi.biaya_pendaftaran)}
-                      </span>
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <StatusBadge status={p.status_pendaftaran} />
-                    <StatusBadge status={p.status_kelulusan} />
-                    {p.status_pendaftaran === "menunggu_pembayaran" && (
-                      <Link
-                        href="/daftar/pembayaran"
-                        className="btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold"
-                      >
-                        Bayar Sekarang
-                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                      </Link>
-                    )}
-                  </div>
-                </div>
-
-                {/* Step-Indicator / Timeline */}
-                <div>
-                  <h3 className="mb-4 text-xs font-bold uppercase tracking-wider text-slate-400">
-                    Alur Tahapan Pendaftaran
-                  </h3>
-                  <ol className="flex flex-wrap items-center gap-y-3 py-1">
-                    {TIMELINE_STEPS.map((step, index) => {
-                      const isStepRejected = isRejected && index === 3;
-                      const isDone =
-                        !isRejected &&
-                        (index < currentIdx ||
-                          (p.status_pendaftaran === "selesai_seleksi" &&
-                            index === 4));
-                      const isCurrent =
-                        !isRejected &&
-                        index === currentIdx &&
-                        p.status_pendaftaran !== "selesai_seleksi";
-
-                      return (
-                        <li
-                          key={step.key}
-                          className={`flex items-center ${
-                            index < TIMELINE_STEPS.length - 1
-                              ? "flex-1 min-w-[140px]"
-                              : ""
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5">
-                            <span
-                              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold transition ${
-                                isStepRejected
-                                  ? "bg-rose-600 text-white"
-                                  : isCurrent
-                                  ? "bg-[#06b6d4] text-white"
-                                  : isDone
-                                  ? "bg-emerald-500 text-white"
-                                  : "bg-slate-200 text-slate-500"
-                              }`}
-                            >
-                              {isStepRejected ? (
-                                <X className="h-3.5 w-3.5" aria-hidden="true" />
-                              ) : isDone ? (
-                                <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                              ) : isCurrent ? (
-                                <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                              ) : (
-                                index + 1
-                              )}
-                            </span>
-                            <span
-                              className={`whitespace-nowrap text-xs font-semibold sm:text-sm ${
-                                isStepRejected
-                                  ? "text-rose-700"
-                                  : isCurrent
-                                  ? "text-[#0891b2]"
-                                  : isDone
-                                  ? "text-[#1e293b]"
-                                  : "text-slate-400"
-                              }`}
-                            >
-                              {isStepRejected ? "Ditolak" : step.label}
-                            </span>
-                          </div>
-
-                          {index < TIMELINE_STEPS.length - 1 && (
-                            <div
-                              className={`mx-3 hidden h-px flex-1 sm:block ${
-                                isDone ? "bg-emerald-300" : "bg-slate-200"
-                              }`}
-                              aria-hidden="true"
-                            />
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ol>
-                </div>
-
-                {/* Catatan Verifikator (if rejected or present) */}
-                {(isRejected || p.catatan_verifikator) && (
-                  <div
-                    className={`flex items-start gap-3 rounded-2xl border px-5 py-4 text-sm ${
-                      isRejected
-                        ? "border-rose-200 bg-rose-50 text-rose-800"
-                        : "border-amber-200 bg-amber-50 text-amber-800"
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${
+                      stepRejected
+                        ? "bg-rose-600 text-white"
+                        : done
+                          ? "bg-emerald-600 text-white"
+                          : current
+                            ? "bg-cyan-600 text-white"
+                            : "bg-slate-200 text-slate-600"
                     }`}
                   >
-                    <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-                    <div>
-                      <p className="font-bold">Catatan Verifikator</p>
-                      <p className="mt-1 text-xs leading-relaxed">
-                        {p.catatan_verifikator ||
-                          "Pendaftaran Anda ditolak. Periksa kembali berkas yang perlu diperbaiki."}
-                      </p>
-                    </div>
-                  </div>
-                )}
-
-                {/* Daftar Berkas */}
-                <div>
-                  <div className="mb-3 flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-[#1e293b]">
-                      Status Berkas Persyaratan
-                    </h3>
-                    <Link
-                      href="/daftar/berkas"
-                      className="text-xs font-semibold text-cyan-700 hover:underline"
-                    >
-                      Unggah / Perbarui Berkas
-                    </Link>
-                  </div>
-
-                  <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-                    {REQUIRED_BERKAS.map((req) => {
-                      const uploaded = p.berkas_pendaftar.find(
-                        (b) => normalizeJenisBerkas(b.jenis_berkas) === req.key
-                      );
-
-                      return (
-                        <div
-                          key={req.key}
-                          className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
-                        >
-                          <div className="min-w-0">
-                            <p className="text-sm font-semibold text-slate-800">
-                              {req.label}
-                            </p>
-                            {uploaded ? (
-                              <div className="mt-0.5 flex flex-wrap items-center gap-3 text-xs text-slate-500">
-                                <span>
-                                  Diunggah {formatTanggal(uploaded.uploaded_at)}
-                                </span>
-                                <a
-                                  href={uploaded.file_path}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 font-semibold text-cyan-700 hover:underline"
-                                >
-                                  Lihat file
-                                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                                </a>
-                              </div>
-                            ) : (
-                              <p className="mt-0.5 text-xs text-slate-400">
-                                Belum ada file diunggah
-                              </p>
-                            )}
-                            {uploaded?.status_validasi === "ditolak" &&
-                              uploaded.keterangan_tolak && (
-                                <p className="mt-1 text-xs font-medium text-rose-600">
-                                  Alasan ditolak: {uploaded.keterangan_tolak}
-                                </p>
-                              )}
-                          </div>
-
-                          {uploaded ? (
-                            <StatusBadge status={uploaded.status_validasi} />
-                          ) : (
-                            <span className="rounded-full border border-slate-200 bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-500">
-                              Belum Diunggah
-                            </span>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Hasil Seleksi & Kelulusan (disiapkan untuk Tahap 5) */}
-                <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-5">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#1e293b] text-cyan-300">
-                        <Award className="h-5 w-5" aria-hidden="true" />
-                      </div>
-                      <div>
-                        <h3 className="text-sm font-bold text-[#1e293b]">
-                          Hasil Seleksi &amp; Kelulusan
-                        </h3>
-                        <p className="text-xs text-slate-500">
-                          {p.status_kelulusan !== "belum_diumumkan"
-                            ? "Hasil resmi seleksi telah diumumkan."
-                            : "Nilai akhir dan kelulusan akan tampil setelah proses seleksi selesai."}
-                        </p>
-                      </div>
-                    </div>
-
-                    <StatusBadge status={p.status_kelulusan} />
-                  </div>
-
-                  {p.status_kelulusan !== "belum_diumumkan" &&
-                    p.nilai_seleksi && (
-                      <div className="mt-4 grid gap-3 border-t border-slate-200 pt-4 sm:grid-cols-2">
-                        <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-                          <span className="text-xs font-medium text-slate-500">
-                            Nilai Akhir Seleksi
-                          </span>
-                          <p className="mt-1 text-2xl font-extrabold text-[#1e293b]">
-                            {p.nilai_seleksi.nilai_akhir !== null
-                              ? p.nilai_seleksi.nilai_akhir.toFixed(2)
-                              : "-"}
-                          </p>
-                        </div>
-                        {p.nilai_seleksi.catatan_penguji && (
-                          <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-                            <span className="text-xs font-medium text-slate-500">
-                              Catatan Penguji
-                            </span>
-                            <p className="mt-1 text-sm text-slate-700">
-                              {p.nilai_seleksi.catatan_penguji}
-                            </p>
-                          </div>
-                        )}
-                      </div>
+                    {stepRejected ? (
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : done ? (
+                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : (
+                      idx + 1
                     )}
+                  </span>
+                  <span className="text-xs font-bold text-[#1e293b]">
+                    {step.label}
+                  </span>
                 </div>
-              </section>
+              </li>
             );
           })}
-        </div>
-      )}
+        </ol>
+
+        {!isPaid && (
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs">
+            <div className="flex items-center gap-2 text-slate-600">
+              {isRejected ? (
+                <>
+                  <AlertCircle
+                    className="h-4 w-4 text-rose-600"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    Ada berkas ditolak. Perbaiki berkas agar verifikasi dapat
+                    disetujui.
+                  </span>
+                </>
+              ) : isVerified ? (
+                <>
+                  <CreditCard
+                    className="h-4 w-4 text-cyan-700"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    Berkas sudah Terverifikasi. Lakukan pembayaran{" "}
+                    <span className="font-bold text-[#1e293b]">
+                      {formatRupiah(pendaftaran.total_bayar)}
+                    </span>{" "}
+                    untuk menerbitkan Kartu Peserta.
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Clock
+                    className="h-4 w-4 text-amber-600"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {uploadedWajibCount < requiredCount
+                      ? "Lengkapi unggah seluruh berkas wajib terlebih dahulu."
+                      : "Berkas sedang menunggu verifikasi admin SPMB."}
+                  </span>
+                </>
+              )}
+            </div>
+
+            {isVerified ? (
+              <Link
+                href="/daftar/pembayaran"
+                className="btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold"
+              >
+                Bayar Sekarang
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            ) : (
+              <Link
+                href="/daftar/berkas"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                Buka Halaman Berkas
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* Kartu Peserta Resmi (Muncul setelah Pembayaran Sukses) */}
+      {isPaid ? (
+        <section className="overflow-hidden rounded-2xl border-2 border-[#1e293b] bg-white shadow-sm print:border print:shadow-none">
+          <div className="flex flex-wrap items-center justify-between gap-4 bg-[#1e293b] px-6 py-5 text-white">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-cyan-500/20 text-cyan-300">
+                <ShieldCheck className="h-6 w-6" aria-hidden="true" />
+              </div>
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-widest text-cyan-300">
+                  Kartu Peserta Resmi SPMB
+                </p>
+                <h3 className="text-lg font-extrabold">
+                  SMK Tunas Media — Tahun Ajaran 2026/2027
+                </h3>
+              </div>
+            </div>
+            <PrintButton />
+          </div>
+
+          <div className="grid gap-6 p-6 md:grid-cols-12">
+            <div className="space-y-4 md:col-span-7">
+              <div className="rounded-xl border border-cyan-200 bg-cyan-50/70 px-4 py-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-cyan-800">
+                  Nomor Pendaftaran
+                </p>
+                <p className="mt-0.5 font-mono text-2xl font-extrabold text-[#1e293b]">
+                  {pendaftaran.no_pendaftaran}
+                </p>
+              </div>
+
+              <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                <div>
+                  <dt className="text-xs text-slate-500">Nama Lengkap</dt>
+                  <dd className="font-bold text-[#1e293b]">
+                    {pendaftaran.user.nama}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-slate-500">Email</dt>
+                  <dd className="font-medium text-slate-700">
+                    {pendaftaran.user.email}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-slate-500">Asal Sekolah (SMP)</dt>
+                  <dd className="font-medium text-slate-700">
+                    {pendaftaran.user.asal_sekolah || "-"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-slate-500">No. HP / WhatsApp</dt>
+                  <dd className="font-medium text-slate-700">
+                    {pendaftaran.user.no_hp || "-"}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+
+            <div className="space-y-4 md:col-span-5">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Pilihan Jurusan
+                </p>
+                <ul className="mt-2.5 space-y-2 text-sm">
+                  {pendaftaran.detail_pendaftaran.map((d) => (
+                    <li key={d.id} className="flex items-center gap-2">
+                      <span className="rounded bg-[#1e293b] px-2 py-0.5 font-mono text-[11px] font-semibold text-cyan-300">
+                        {d.pilihan_ke}
+                      </span>
+                      <span className="font-semibold text-[#1e293b]">
+                        {d.jurusan.nama_jurusan}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-emerald-800">Status Verifikasi</span>
+                  <StatusBadge status={pendaftaran.status_verifikasi} />
+                </div>
+                <div className="mt-2 flex items-center justify-between">
+                  <span className="text-emerald-800">Status Pembayaran</span>
+                  <StatusBadge status={pendaftaran.status_pembayaran} />
+                </div>
+                <div className="mt-2 flex items-center justify-between border-t border-emerald-200 pt-2 text-emerald-900">
+                  <span>Total Dibayar</span>
+                  <span className="font-bold">
+                    {formatRupiah(pendaftaran.total_bayar)}
+                  </span>
+                </div>
+                {pendaftaran.waktu_bayar && (
+                  <p className="mt-1.5 text-[11px] text-emerald-700">
+                    Dikonfirmasi pada {formatTanggal(pendaftaran.waktu_bayar)}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+      ) : null}
+
+      {/* Rincian Berkas Terunggah */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs print:hidden">
+        <h3 className="flex items-center gap-2 text-base font-bold text-[#1e293b]">
+          <FileCheck2 className="h-5 w-5 text-cyan-700" aria-hidden="true" />
+          Rincian Berkas Persyaratan
+        </h3>
+        {pendaftaran.berkas_pendaftaran.length === 0 ? (
+          <p className="mt-3 text-sm text-slate-500">
+            Belum ada berkas yang diunggah.
+          </p>
+        ) : (
+          <div className="mt-4 divide-y divide-slate-100 rounded-xl border border-slate-200">
+            {pendaftaran.berkas_pendaftaran.map((b) => (
+              <div
+                key={b.id}
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
+              >
+                <div>
+                  <p className="font-semibold text-[#1e293b]">
+                    {b.persyaratan.nama}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    {b.file_path.split("/").pop()} · Diunggah{" "}
+                    {formatTanggal(b.uploaded_at)}
+                  </p>
+                  {b.catatan && (
+                    <p className="mt-1 text-xs text-rose-600">
+                      Catatan: {b.catatan}
+                    </p>
+                  )}
+                </div>
+                <StatusBadge status={b.status_validasi} />
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

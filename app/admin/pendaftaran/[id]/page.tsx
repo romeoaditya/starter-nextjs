@@ -5,6 +5,8 @@ import {
   type DetailPendaftaranData,
 } from "@/components/admin/PendaftaranDetailClient";
 
+export const dynamic = "force-dynamic";
+
 export default async function AdminPendaftaranDetailPage({
   params,
 }: {
@@ -19,32 +21,34 @@ export default async function AdminPendaftaranDetailPage({
   const row = await prisma.pendaftaran.findUnique({
     where: { id },
     include: {
-      pendaftar: {
+      user: {
+        select: {
+          nama: true,
+          email: true,
+          asal_sekolah: true,
+          no_hp: true,
+        },
+      },
+      detail_pendaftaran: {
+        orderBy: { pilihan_ke: "asc" },
         include: {
-          user: { select: { email: true } },
+          jurusan: {
+            select: {
+              kode_jurusan: true,
+              nama_jurusan: true,
+              kuota: true,
+            },
+          },
         },
       },
-      jalur_seleksi: {
-        select: {
-          nama_jalur: true,
-          kode_jalur: true,
-          biaya_pendaftaran: true,
-        },
-      },
-      program_studi: {
-        select: {
-          jenjang: true,
-          nama_prodi: true,
-          fakultas: true,
-        },
-      },
-      berkas_pendaftar: {
+      berkas_pendaftaran: {
         orderBy: { uploaded_at: "desc" },
+        include: {
+          persyaratan: {
+            select: { nama: true, wajib: true, format: true },
+          },
+        },
       },
-      pembayaran: {
-        orderBy: { created_at: "desc" },
-      },
-      nilai_seleksi: true,
     },
   });
 
@@ -55,59 +59,28 @@ export default async function AdminPendaftaranDetailPage({
   const data: DetailPendaftaranData = {
     id: row.id,
     no_pendaftaran: row.no_pendaftaran,
-    status_pendaftaran: row.status_pendaftaran,
-    status_kelulusan: row.status_kelulusan,
-    catatan_verifikator: row.catatan_verifikator,
-    tanggal_daftar: row.tanggal_daftar.toISOString(),
-    jalur_seleksi: row.jalur_seleksi,
-    program_studi: row.program_studi,
-    pendaftar: {
-      email: row.pendaftar.user.email,
-      nik: row.pendaftar.nik,
-      nisn: row.pendaftar.nisn,
-      nama_lengkap: row.pendaftar.nama_lengkap,
-      jenis_kelamin: row.pendaftar.jenis_kelamin,
-      tempat_lahir: row.pendaftar.tempat_lahir,
-      tanggal_lahir: row.pendaftar.tanggal_lahir
-        ? row.pendaftar.tanggal_lahir.toISOString()
-        : null,
-      agama: row.pendaftar.agama,
-      no_hp: row.pendaftar.no_hp,
-      alamat: row.pendaftar.alamat,
-      asal_sekolah: row.pendaftar.asal_sekolah,
-      jurusan_sekolah: row.pendaftar.jurusan_sekolah,
-      tahun_lulus: row.pendaftar.tahun_lulus,
-      nama_ayah: row.pendaftar.nama_ayah,
-      nama_ibu: row.pendaftar.nama_ibu,
-      pekerjaan_ortu: row.pendaftar.pekerjaan_ortu,
-    },
-    berkas_pendaftar: row.berkas_pendaftar.map((b) => ({
+    status_verifikasi: row.status_verifikasi,
+    status_pembayaran: row.status_pembayaran,
+    total_bayar: row.total_bayar,
+    metode_bayar: row.metode_bayar,
+    waktu_bayar: row.waktu_bayar ? row.waktu_bayar.toISOString() : null,
+    catatan_admin: row.catatan_admin,
+    tanggal_daftar: row.created_at.toISOString(),
+    user: row.user,
+    detail_pendaftaran: row.detail_pendaftaran.map((d) => ({
+      id: d.id,
+      pilihan_ke: d.pilihan_ke,
+      jurusan: d.jurusan,
+    })),
+    berkas_pendaftaran: row.berkas_pendaftaran.map((b) => ({
       id: b.id,
-      jenis_berkas: b.jenis_berkas,
+      persyaratan_nama: b.persyaratan.nama,
+      wajib: b.persyaratan.wajib,
       file_path: b.file_path,
       status_validasi: b.status_validasi,
-      keterangan_tolak: b.keterangan_tolak,
+      catatan: b.catatan,
       uploaded_at: b.uploaded_at.toISOString(),
     })),
-    pembayaran: row.pembayaran.map((pay) => ({
-      id: pay.id,
-      kode_invoice: pay.kode_invoice,
-      jumlah_bayar: pay.jumlah_bayar,
-      metode_pembayaran: pay.metode_pembayaran,
-      bukti_bayar_path: pay.bukti_bayar_path,
-      status_bayar: pay.status_bayar,
-      waktu_bayar: pay.waktu_bayar ? pay.waktu_bayar.toISOString() : null,
-      created_at: pay.created_at.toISOString(),
-    })),
-    nilai_seleksi: row.nilai_seleksi
-      ? {
-          nilai_rapor: row.nilai_seleksi.nilai_rapor,
-          nilai_ujian_cbt: row.nilai_seleksi.nilai_ujian_cbt,
-          nilai_wawancara: row.nilai_seleksi.nilai_wawancara,
-          nilai_akhir: row.nilai_seleksi.nilai_akhir,
-          catatan_penguji: row.nilai_seleksi.catatan_penguji,
-        }
-      : null,
   };
 
   return <PendaftaranDetailClient data={data} />;

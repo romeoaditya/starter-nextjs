@@ -73,8 +73,8 @@ function LoginForm({ staleSession }: { staleSession: boolean }) {
 
   return (
     <AuthCardShell
-      title="Masuk ke Akun SPMB"
-      subtitle="Masukkan email dan kata sandi yang terdaftar"
+      title="Masuk ke SPMB Tunas Media"
+      subtitle="Masukkan email dan kata sandi akun terdaftar Anda"
       footerText="Belum punya akun pendaftar?"
       footerLinkText="Daftar Sekarang"
       footerHref="/register"

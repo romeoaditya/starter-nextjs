@@ -18,7 +18,6 @@ import {
   Route,
   Search,
   Settings,
-  Sparkles,
   UserCircle2,
   UserRound,
   Users,
@@ -82,10 +81,6 @@ interface DashboardShellProps {
     actionPath: string;
     placeholder: string;
   };
-  sidebarCardTitle?: string;
-  sidebarCardDesc?: string;
-  sidebarCardHref?: string;
-  sidebarCardCta?: string;
 }
 
 export function DashboardShell({
@@ -99,10 +94,6 @@ export function DashboardShell({
   profileHref = "/daftar/profil",
   profileLabel = "Profil Saya",
   searchConfig,
-  sidebarCardTitle = "Butuh Panduan?",
-  sidebarCardDesc = "Pantau berkas dan hasil seleksi langsung dari panel status.",
-  sidebarCardHref = "/daftar/status",
-  sidebarCardCta = "Cek Status",
 }: DashboardShellProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -113,9 +104,21 @@ export function DashboardShell({
       ? {
           title: "Detail Pendaftaran",
           subtitle:
-            "Periksa biodata, validasi berkas, konfirmasi pembayaran, dan input nilai seleksi.",
+            "Periksa data siswa, jurusan pilihan, dan validasi berkas persyaratan.",
         }
-      : undefined);
+      : pathname.startsWith("/admin/master/jurusan/")
+        ? {
+            title: "Detail Jurusan & Profil Video",
+            subtitle:
+              "Pratinjau foto, video profil, ringkasan otomatis, dan rekomendasi jurusan terkait.",
+          }
+        : pathname.startsWith("/daftar/jurusan/")
+        ? {
+            title: "Detail Jurusan & Profil Video",
+            subtitle:
+              "Tinjau video profil, ringkasan, rekomendasi jurusan, dan pilih jurusan pendaftaran (maks. 2).",
+          }
+        : undefined);
 
   function handleSearchSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -306,8 +309,8 @@ export function DashboardShell({
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white p-1.5 shadow-xs">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src="/logo-oxford.svg"
-                  alt="Logo"
+                  src="/logotm.png"
+                  alt="Logo SMK Tunas Media"
                   className="h-full w-auto object-contain"
                 />
               </div>
@@ -329,45 +332,6 @@ export function DashboardShell({
             {renderNavLinks(collapsed)}
           </nav>
         </div>
-
-        {/* Bottom Accent Card */}
-        <div className="mt-6">
-          {collapsed ? (
-            <Link
-              href={sidebarCardHref}
-              aria-label={sidebarCardCta}
-              className="group relative mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-[#22d3ee] to-[#0891b2] text-[#0f172a] shadow-xs transition hover:brightness-105"
-            >
-              <Sparkles className="h-5 w-5" aria-hidden="true" />
-              <span
-                role="tooltip"
-                className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 -translate-y-1/2 whitespace-nowrap rounded-xl border border-slate-700 bg-[#0f172a] px-3 py-1.5 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100"
-              >
-                {sidebarCardTitle} &mdash; {sidebarCardCta}
-              </span>
-            </Link>
-          ) : (
-            <div className="rounded-2xl bg-gradient-to-br from-[#22d3ee] via-[#06b6d4] to-[#0891b2] p-4 text-[#0f172a]">
-              <div className="flex items-center gap-2">
-                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/85 text-[#0e7490]">
-                  <Sparkles className="h-4 w-4" aria-hidden="true" />
-                </span>
-                <p className="text-xs font-extrabold tracking-tight">
-                  {sidebarCardTitle}
-                </p>
-              </div>
-              <p className="mt-2 text-[11px] font-medium leading-relaxed text-slate-900/85">
-                {sidebarCardDesc}
-              </p>
-              <Link
-                href={sidebarCardHref}
-                className="mt-3 inline-flex w-full items-center justify-center rounded-xl bg-[#1e293b] px-3 py-2 text-xs font-bold text-white transition hover:bg-slate-900"
-              >
-                {sidebarCardCta}
-              </Link>
-            </div>
-          )}
-        </div>
       </aside>
 
       {/* Mobile Drawer Sidebar */}
@@ -385,8 +349,8 @@ export function DashboardShell({
                   <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white p-1">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
-                      src="/logo-oxford.svg"
-                      alt="Logo"
+                      src="/logotm.png"
+                      alt="Logo SMK Tunas Media"
                       className="h-full w-auto object-contain"
                     />
                   </div>

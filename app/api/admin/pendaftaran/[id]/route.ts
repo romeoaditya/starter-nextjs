@@ -1,15 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { checkAdminApiAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { VALIDATION_LIMITS } from "@/lib/validation";
 
-const ALLOWED_STATUS_PENDAFTARAN = [
-  "draft",
-  "menunggu_pembayaran",
-  "menunggu_verifikasi",
-  "terverifikasi",
-  "ditolak",
-  "selesai_seleksi",
-] as const;
+const ALLOWED_VERIFIKASI = ["Menunggu", "Terverifikasi", "Ditolak"] as const;
 
 export async function GET(
   _req: NextRequest,
@@ -32,16 +26,23 @@ export async function GET(
   const pendaftaran = await prisma.pendaftaran.findUnique({
     where: { id },
     include: {
-      pendaftar: {
-        include: {
-          user: { select: { email: true } },
+      user: {
+        select: {
+          id: true,
+          nama: true,
+          email: true,
+          asal_sekolah: true,
+          no_hp: true,
         },
       },
-      jalur_seleksi: true,
-      program_studi: true,
-      berkas_pendaftar: { orderBy: { uploaded_at: "desc" } },
-      pembayaran: { orderBy: { created_at: "desc" } },
-      nilai_seleksi: true,
+      detail_pendaftaran: {
+        include: { jurusan: true },
+        orderBy: { pilihan_ke: "asc" },
+      },
+      berkas_pendaftaran: {
+        include: { persyaratan: true },
+        orderBy: { uploaded_at: "desc" },
+      },
     },
   });
 
@@ -76,30 +77,39 @@ export async function PUT(
   try {
     const body = await request.json();
     const data: {
-      status_pendaftaran?: string;
-      catatan_verifikator?: string | null;
+      status_verifikasi?: string;
+      catatan_admin?: string | null;
     } = {};
 
-    if (body?.status_pendaftaran !== undefined) {
+    if (body?.status_verifikasi !== undefined) {
       if (
-        typeof body.status_pendaftaran !== "string" ||
-        !(ALLOWED_STATUS_PENDAFTARAN as readonly string[]).includes(
-          body.status_pendaftaran
+        typeof body.status_verifikasi !== "string" ||
+        !(ALLOWED_VERIFIKASI as readonly string[]).includes(
+          body.status_verifikasi
         )
       ) {
         return NextResponse.json(
-          { error: "status_pendaftaran tidak valid." },
+          { error: "status_verifikasi tidak valid." },
           { status: 400 }
         );
       }
-      data.status_pendaftaran = body.status_pendaftaran;
+      data.status_verifikasi = body.status_verifikasi;
     }
 
-    if (body?.catatan_verifikator !== undefined) {
-      data.catatan_verifikator =
-        typeof body.catatan_verifikator === "string"
-          ? body.catatan_verifikator.trim() || null
+    if (body?.catatan_admin !== undefined) {
+      const cleaned =
+        typeof body.catatan_admin === "string"
+          ? body.catatan_admin.trim() || null
           : null;
+      if (cleaned && cleaned.length > VALIDATION_LIMITS.catatanAdminMax) {
+        return NextResponse.json(
+          {
+            error: `Catatan admin maksimal ${VALIDATION_LIMITS.catatanAdminMax} karakter.`,
+          },
+          { status: 400 }
+        );
+      }
+      data.catatan_admin = cleaned;
     }
 
     const updated = await prisma.pendaftaran.update({

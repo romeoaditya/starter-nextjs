@@ -39,7 +39,7 @@ export function Button({
       type={type}
       disabled={disabled || loading}
       className={[
-        "inline-flex items-center justify-center gap-2 cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2",
+        "inline-flex items-center justify-center gap-2 cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed",
         SIZE_CLASSES[size],
         VARIANT_CLASSES[variant],
         fullWidth ? "w-full" : "",

@@ -6,92 +6,55 @@ import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   ArrowLeft,
-  Award,
   Check,
   CheckCircle2,
-  CreditCard,
   ExternalLink,
   FileCheck2,
+  GraduationCap,
+  Save,
   UserRound,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { ModalDialog } from "@/components/ui/ModalDialog";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import {
-  PASSING_GRADE_NILAI,
-  hitungNilaiAkhir,
-  tentukanStatusKelulusan,
-} from "@/lib/nilai";
-import {
-  formatRupiah,
-  formatTanggal,
-  getJenisBerkasLabel,
-} from "@/lib/spmb";
+import { formatRupiah, formatTanggal } from "@/lib/spmb";
 
 export interface DetailPendaftaranData {
   id: number;
   no_pendaftaran: string;
-  status_pendaftaran: string;
-  status_kelulusan: string;
-  catatan_verifikator: string | null;
+  status_verifikasi: string;
+  status_pembayaran: string;
+  total_bayar: number;
+  metode_bayar: string | null;
+  waktu_bayar: string | null;
+  catatan_admin: string | null;
   tanggal_daftar: string;
-  jalur_seleksi: {
-    nama_jalur: string;
-    kode_jalur: string;
-    biaya_pendaftaran: number;
-  };
-  program_studi: {
-    jenjang: string;
-    nama_prodi: string;
-    fakultas: string;
-  };
-  pendaftar: {
+  user: {
+    nama: string;
     email: string;
-    nik: string | null;
-    nisn: string | null;
-    nama_lengkap: string | null;
-    jenis_kelamin: string | null;
-    tempat_lahir: string | null;
-    tanggal_lahir: string | null;
-    agama: string | null;
-    no_hp: string | null;
-    alamat: string | null;
     asal_sekolah: string | null;
-    jurusan_sekolah: string | null;
-    tahun_lulus: number | null;
-    nama_ayah: string | null;
-    nama_ibu: string | null;
-    pekerjaan_ortu: string | null;
+    no_hp: string | null;
   };
-  berkas_pendaftar: {
+  detail_pendaftaran: {
     id: number;
-    jenis_berkas: string;
+    pilihan_ke: number;
+    jurusan: {
+      kode_jurusan: string;
+      nama_jurusan: string;
+      kuota: number;
+    };
+  }[];
+  berkas_pendaftaran: {
+    id: number;
+    persyaratan_nama: string;
+    wajib: boolean;
     file_path: string;
     status_validasi: string;
-    keterangan_tolak: string | null;
+    catatan: string | null;
     uploaded_at: string;
   }[];
-  pembayaran: {
-    id: number;
-    kode_invoice: string;
-    jumlah_bayar: number;
-    metode_pembayaran: string;
-    bukti_bayar_path: string | null;
-    status_bayar: string;
-    waktu_bayar: string | null;
-    created_at: string;
-  }[];
-  nilai_seleksi: {
-    nilai_rapor: number | null;
-    nilai_ujian_cbt: number | null;
-    nilai_wawancara: number | null;
-    nilai_akhir: number | null;
-    catatan_penguji: string | null;
-  } | null;
 }
-
-const INPUT_CLASS =
-  "w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/20";
 
 export function PendaftaranDetailClient({
   data,
@@ -99,732 +62,404 @@ export function PendaftaranDetailClient({
   data: DetailPendaftaranData;
 }) {
   const router = useRouter();
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [catatanAdmin, setCatatanAdmin] = useState(data.catatan_admin ?? "");
+  const [savingNote, setSavingNote] = useState(false);
+  const [loadingBerkasId, setLoadingBerkasId] = useState<number | null>(null);
+  const [feedback, setFeedback] = useState<{
+    type: "error" | "success";
+    text: string;
+  } | null>(null);
 
-  // Reject reason inline state per berkas
-  const [rejectingBerkasId, setRejectingBerkasId] = useState<number | null>(
-    null
-  );
+  const [rejectTarget, setRejectTarget] = useState<{
+    id: number;
+    label: string;
+  } | null>(null);
   const [rejectReason, setRejectReason] = useState("");
 
-  // Verifier note
-  const [catatanVerifikator, setCatatanVerifikator] = useState(
-    data.catatan_verifikator ?? ""
-  );
+  async function handleSaveNote(e: FormEvent) {
+    e.preventDefault();
+    setSavingNote(true);
+    setFeedback(null);
 
-  // Nilai form state
-  const [nilaiRapor, setNilaiRapor] = useState(
-    data.nilai_seleksi?.nilai_rapor !== null &&
-      data.nilai_seleksi?.nilai_rapor !== undefined
-      ? String(data.nilai_seleksi.nilai_rapor)
-      : ""
-  );
-  const [nilaiCbt, setNilaiCbt] = useState(
-    data.nilai_seleksi?.nilai_ujian_cbt !== null &&
-      data.nilai_seleksi?.nilai_ujian_cbt !== undefined
-      ? String(data.nilai_seleksi.nilai_ujian_cbt)
-      : ""
-  );
-  const [nilaiWawancara, setNilaiWawancara] = useState(
-    data.nilai_seleksi?.nilai_wawancara !== null &&
-      data.nilai_seleksi?.nilai_wawancara !== undefined
-      ? String(data.nilai_seleksi.nilai_wawancara)
-      : ""
-  );
-  const [catatanPenguji, setCatatanPenguji] = useState(
-    data.nilai_seleksi?.catatan_penguji ?? ""
-  );
-
-  function handleScoreChange(raw: string, setter: (val: string) => void) {
-    const normalized = raw.replace(",", ".");
-    if (normalized === "") {
-      setter("");
-      return;
+    try {
+      const res = await fetch(`/api/admin/pendaftaran/${data.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ catatan_admin: catatanAdmin }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setFeedback({
+          type: "error",
+          text: json?.error || "Gagal menyimpan catatan admin.",
+        });
+      } else {
+        setFeedback({
+          type: "success",
+          text: json?.message || "Catatan admin berhasil diperbarui.",
+        });
+        router.refresh();
+      }
+    } catch {
+      setFeedback({ type: "error", text: "Kesalahan jaringan." });
+    } finally {
+      setSavingNote(false);
     }
-    if (!/^\d*\.?\d{0,2}$/.test(normalized)) {
-      return;
-    }
-    const num = Number(normalized);
-    if (!Number.isFinite(num)) return;
-    if (num > 100) {
-      setter("100");
-      return;
-    }
-    setter(normalized);
   }
 
-  const raporNum = Number(nilaiRapor);
-  const cbtNum = Number(nilaiCbt);
-  const wawancaraNum = Number(nilaiWawancara);
-  const canPreviewNilaiAkhir =
-    nilaiRapor !== "" &&
-    nilaiCbt !== "" &&
-    nilaiWawancara !== "" &&
-    Number.isFinite(raporNum) &&
-    Number.isFinite(cbtNum) &&
-    Number.isFinite(wawancaraNum) &&
-    raporNum >= 0 &&
-    raporNum <= 100 &&
-    cbtNum >= 0 &&
-    cbtNum <= 100 &&
-    wawancaraNum >= 0 &&
-    wawancaraNum <= 100;
-  const previewNilaiNum = canPreviewNilaiAkhir
-    ? hitungNilaiAkhir(raporNum, cbtNum, wawancaraNum)
-    : null;
-  const previewNilaiAkhir =
-    previewNilaiNum !== null ? previewNilaiNum.toFixed(2) : "-";
-  const previewAutoKelulusan =
-    previewNilaiNum !== null
-      ? tentukanStatusKelulusan(previewNilaiNum)
-      : "belum_diumumkan";
-
-  async function handleVerifyBerkas(
+  async function submitBerkasDecision(
     berkasId: number,
-    statusValidasi: "valid" | "ditolak",
-    keteranganTolak?: string
+    statusValidasi: "Valid" | "Ditolak",
+    catatan?: string
   ) {
-    setError("");
-    setSuccess("");
-    setBusyKey(`berkas-${berkasId}`);
+    setLoadingBerkasId(berkasId);
+    setFeedback(null);
+
     try {
       const res = await fetch(`/api/admin/berkas/${berkasId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           status_validasi: statusValidasi,
-          keterangan_tolak: keteranganTolak ?? "",
+          catatan: catatan ?? null,
         }),
       });
       const json = await res.json();
       if (!res.ok) {
-        setError(json?.error || "Gagal memvalidasi berkas.");
-        return;
+        setFeedback({
+          type: "error",
+          text: json?.error || "Gagal memperbarui status berkas.",
+        });
+      } else {
+        setFeedback({
+          type: "success",
+          text: `${json?.message || "Berkas diperbarui."} Status pendaftaran: ${
+            json?.status_verifikasi ?? "-"
+          }`,
+        });
+        setRejectTarget(null);
+        setRejectReason("");
+        router.refresh();
       }
-      setRejectingBerkasId(null);
-      setRejectReason("");
-      setSuccess("Status berkas berhasil diperbarui.");
-      router.refresh();
     } catch {
-      setError("Terjadi gangguan jaringan.");
+      setFeedback({ type: "error", text: "Kesalahan jaringan." });
     } finally {
-      setBusyKey(null);
+      setLoadingBerkasId(null);
     }
   }
-
-  async function handleConfirmPayment(
-    pembayaranId: number,
-    statusBayar: "lunas" | "gagal"
-  ) {
-    setError("");
-    setSuccess("");
-    setBusyKey(`pay-${pembayaranId}`);
-    try {
-      const res = await fetch(`/api/admin/pembayaran/${pembayaranId}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status_bayar: statusBayar }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setError(json?.error || "Gagal mengonfirmasi pembayaran.");
-        return;
-      }
-      setSuccess(json?.message || "Status pembayaran diperbarui.");
-      router.refresh();
-    } catch {
-      setError("Terjadi gangguan jaringan.");
-    } finally {
-      setBusyKey(null);
-    }
-  }
-
-  async function handleUpdatePendaftaranStatus(statusPendaftaran?: string) {
-    setError("");
-    setSuccess("");
-    setBusyKey("pendaftaran-status");
-    try {
-      const payload: Record<string, unknown> = {
-        catatan_verifikator: catatanVerifikator,
-      };
-      if (statusPendaftaran) {
-        payload.status_pendaftaran = statusPendaftaran;
-      }
-
-      const res = await fetch(`/api/admin/pendaftaran/${data.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setError(json?.error || "Gagal memperbarui status pendaftaran.");
-        return;
-      }
-      setSuccess("Status dan catatan pendaftaran berhasil disimpan.");
-      router.refresh();
-    } catch {
-      setError("Terjadi gangguan jaringan.");
-    } finally {
-      setBusyKey(null);
-    }
-  }
-
-  async function handleSaveNilai(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setError("");
-    setSuccess("");
-
-    const scores = [
-      { label: "Rapor", val: nilaiRapor },
-      { label: "CBT", val: nilaiCbt },
-      { label: "Wawancara", val: nilaiWawancara },
-    ];
-    for (const item of scores) {
-      if (item.val === "") continue;
-      const n = Number(item.val);
-      if (!Number.isFinite(n) || n < 0 || n > 100) {
-        setError(`Nilai ${item.label} harus di antara 0 sampai 100.`);
-        return;
-      }
-    }
-
-    setBusyKey("nilai");
-    try {
-      const res = await fetch(`/api/nilai/${data.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          nilai_rapor: nilaiRapor === "" ? null : Number(nilaiRapor),
-          nilai_ujian_cbt: nilaiCbt === "" ? null : Number(nilaiCbt),
-          nilai_wawancara:
-            nilaiWawancara === "" ? null : Number(nilaiWawancara),
-          catatan_penguji: catatanPenguji,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setError(json?.error || "Gagal menyimpan nilai seleksi.");
-        return;
-      }
-      setSuccess(json?.message || "Nilai seleksi berhasil disimpan.");
-      router.refresh();
-    } catch {
-      setError("Terjadi gangguan jaringan.");
-    } finally {
-      setBusyKey(null);
-    }
-  }
-
-  const biodataRows = [
-    { label: "Nama Lengkap", value: data.pendaftar.nama_lengkap },
-    { label: "Email Akun", value: data.pendaftar.email },
-    { label: "NIK", value: data.pendaftar.nik },
-    { label: "NISN", value: data.pendaftar.nisn },
-    { label: "Jenis Kelamin", value: data.pendaftar.jenis_kelamin },
-    { label: "Agama", value: data.pendaftar.agama },
-    {
-      label: "Tempat / Tgl Lahir",
-      value:
-        data.pendaftar.tempat_lahir && data.pendaftar.tanggal_lahir
-          ? `${data.pendaftar.tempat_lahir}, ${formatTanggal(
-              data.pendaftar.tanggal_lahir
-            )}`
-          : data.pendaftar.tempat_lahir,
-    },
-    { label: "No. HP", value: data.pendaftar.no_hp },
-    { label: "Alamat", value: data.pendaftar.alamat },
-    { label: "Asal Sekolah", value: data.pendaftar.asal_sekolah },
-    { label: "Jurusan Sekolah", value: data.pendaftar.jurusan_sekolah },
-    {
-      label: "Tahun Lulus",
-      value: data.pendaftar.tahun_lulus
-        ? String(data.pendaftar.tahun_lulus)
-        : null,
-    },
-    { label: "Nama Ayah", value: data.pendaftar.nama_ayah },
-    { label: "Nama Ibu", value: data.pendaftar.nama_ibu },
-    { label: "Pekerjaan Ortu", value: data.pendaftar.pekerjaan_ortu },
-  ];
 
   return (
     <div className="space-y-6">
-      {/* Top Action Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
-        <div className="flex items-center gap-3">
-          <Link
-            href="/admin/pendaftaran"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-            aria-label="Kembali ke daftar pendaftaran"
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </Link>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-sm font-extrabold text-cyan-700">
-                {data.no_pendaftaran}
-              </span>
-              <span className="text-xs text-slate-400">
-                &bull; Daftar {formatTanggal(data.tanggal_daftar)}
-              </span>
-            </div>
-            <p className="text-sm font-bold text-[#1e293b]">
-              {data.program_studi.jenjang} {data.program_studi.nama_prodi} (
-              {data.jalur_seleksi.nama_jalur})
-            </p>
-          </div>
-        </div>
-
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link
+          href="/admin/pendaftaran"
+          className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-[#1e293b]"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          Kembali ke Data Pendaftaran
+        </Link>
         <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge status={data.status_pendaftaran} />
-          <StatusBadge status={data.status_kelulusan} />
+          <StatusBadge status={data.status_verifikasi} />
+          <StatusBadge status={data.status_pembayaran} />
         </div>
       </div>
 
-      {error && (
+      {feedback && (
         <div
-          role="alert"
-          className="flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"
+          role={feedback.type === "error" ? "alert" : "status"}
+          className={`flex items-center gap-2.5 rounded-xl border px-4 py-3 text-sm ${
+            feedback.type === "error"
+              ? "border-rose-200 bg-rose-50 text-rose-800"
+              : "border-emerald-200 bg-emerald-50 text-emerald-800"
+          }`}
         >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{error}</span>
+          {feedback.type === "error" ? (
+            <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          ) : (
+            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+          )}
+          <span>{feedback.text}</span>
         </div>
       )}
 
-      {success && (
-        <div
-          role="status"
-          className="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700"
-        >
-          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{success}</span>
-        </div>
-      )}
-
+      {/* Ringkasan Identitas & Jurusan */}
       <div className="grid gap-6 lg:grid-cols-12">
-        {/* Left Column (7 cols): Biodata + Berkas + Pembayaran */}
-        <div className="space-y-6 lg:col-span-7">
-          {/* Biodata */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
-            <div className="mb-4 flex items-center gap-2.5 border-b border-slate-100 pb-3">
-              <UserRound className="h-5 w-5 text-cyan-600" aria-hidden="true" />
-              <h2 className="text-base font-bold text-[#1e293b]">
-                Biodata Pendaftar
-              </h2>
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-6">
+          <h2 className="flex items-center gap-2 text-base font-bold text-[#1e293b]">
+            <UserRound className="h-5 w-5 text-cyan-700" aria-hidden="true" />
+            Profil Calon Murid
+          </h2>
+          <dl className="mt-4 space-y-2.5 text-sm">
+            <div className="flex justify-between gap-4">
+              <dt className="text-slate-500">No. Pendaftaran</dt>
+              <dd className="font-mono font-bold text-cyan-700">
+                {data.no_pendaftaran}
+              </dd>
             </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-slate-500">Nama</dt>
+              <dd className="font-semibold text-[#1e293b]">{data.user.nama}</dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-slate-500">Email</dt>
+              <dd className="font-medium text-slate-700">{data.user.email}</dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-slate-500">Asal Sekolah</dt>
+              <dd className="font-medium text-slate-700">
+                {data.user.asal_sekolah || "-"}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-slate-500">No. HP / WA</dt>
+              <dd className="font-medium text-slate-700">
+                {data.user.no_hp || "-"}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-slate-500">Tanggal Daftar</dt>
+              <dd className="font-medium text-slate-700">
+                {formatTanggal(data.tanggal_daftar)}
+              </dd>
+            </div>
+          </dl>
+        </section>
 
-            <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
-              {biodataRows.map((item) => (
-                <div key={item.label} className="space-y-0.5">
-                  <dt className="text-xs font-medium text-slate-400">
-                    {item.label}
-                  </dt>
-                  <dd className="font-semibold text-[#1e293b]">
-                    {item.value || "-"}
-                  </dd>
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-6">
+          <h2 className="flex items-center gap-2 text-base font-bold text-[#1e293b]">
+            <GraduationCap
+              className="h-5 w-5 text-cyan-700"
+              aria-hidden="true"
+            />
+            Jurusan &amp; Tagihan Pendaftaran
+          </h2>
+          <div className="mt-4 space-y-2">
+            {data.detail_pendaftaran.map((d) => (
+              <div
+                key={d.id}
+                className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm"
+              >
+                <div>
+                  <span className="mr-2 rounded bg-[#1e293b] px-2 py-0.5 font-mono text-[11px] font-semibold text-cyan-300">
+                    Pilihan {d.pilihan_ke}
+                  </span>
+                  <span className="font-semibold text-[#1e293b]">
+                    {d.jurusan.nama_jurusan}
+                  </span>
                 </div>
-              ))}
-            </dl>
-          </section>
+                <span className="text-xs text-slate-500">
+                  Kuota {d.jurusan.kuota}
+                </span>
+              </div>
+            ))}
+          </div>
 
-          {/* Daftar Berkas */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
-            <div className="mb-4 flex items-center gap-2.5 border-b border-slate-100 pb-3">
-              <FileCheck2 className="h-5 w-5 text-cyan-600" aria-hidden="true" />
-              <h2 className="text-base font-bold text-[#1e293b]">
-                Berkas Pendaftar ({data.berkas_pendaftar.length})
-              </h2>
+          <div className="mt-4 rounded-xl bg-[#1e293b] p-4 text-white">
+            <div className="flex items-center justify-between text-xs text-slate-300">
+              <span>Status Pembayaran ({data.metode_bayar || "Belum dipilih"})</span>
+              <StatusBadge status={data.status_pembayaran} />
             </div>
-
-            {data.berkas_pendaftar.length === 0 ? (
-              <p className="text-sm text-slate-500">
-                Pendaftar belum mengunggah berkas apa pun.
+            <div className="mt-2 flex items-baseline justify-between">
+              <span className="text-xs text-slate-300">Total Biaya</span>
+              <span className="text-lg font-extrabold text-cyan-300">
+                {formatRupiah(data.total_bayar)}
+              </span>
+            </div>
+            {data.waktu_bayar && (
+              <p className="mt-1 text-[11px] text-slate-300">
+                Lunas pada {formatTanggal(data.waktu_bayar)}
               </p>
-            ) : (
-              <div className="space-y-3">
-                {data.berkas_pendaftar.map((b) => (
-                  <div
-                    key={b.id}
-                    className="rounded-xl border border-slate-200 bg-slate-50/60 p-4"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <p className="text-sm font-bold text-[#1e293b]">
-                          {getJenisBerkasLabel(b.jenis_berkas)}
-                        </p>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-3 text-xs text-slate-500">
-                          <span>Diunggah {formatTanggal(b.uploaded_at)}</span>
-                          <a
-                            href={b.file_path}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 font-semibold text-cyan-700 hover:underline"
-                          >
-                            Buka berkas
-                            <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                          </a>
-                        </div>
-                      </div>
+            )}
+          </div>
+        </section>
+      </div>
 
+      {/* Daftar Berkas & Validasi */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+        <h2 className="flex items-center gap-2 text-base font-bold text-[#1e293b]">
+          <FileCheck2 className="h-5 w-5 text-cyan-700" aria-hidden="true" />
+          Berkas Persyaratan Diunggah ({data.berkas_pendaftaran.length})
+        </h2>
+
+        {data.berkas_pendaftaran.length === 0 ? (
+          <p className="mt-4 rounded-xl bg-slate-50 p-5 text-center text-sm text-slate-500">
+            Calon murid belum mengunggah berkas persyaratan.
+          </p>
+        ) : (
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            {data.berkas_pendaftaran.map((b) => {
+              const isWaiting = b.status_validasi === "Menunggu";
+              return (
+                <div
+                  key={b.id}
+                  className="flex flex-col justify-between rounded-xl border border-slate-200 p-4"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h3 className="text-sm font-bold text-[#1e293b]">
+                            {b.persyaratan_nama}
+                          </h3>
+                          <StatusBadge
+                            status={b.wajib ? "Wajib" : "Opsional"}
+                          />
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          {b.file_path.split("/").pop()} ·{" "}
+                          {formatTanggal(b.uploaded_at)}
+                        </p>
+                      </div>
                       <StatusBadge status={b.status_validasi} />
                     </div>
 
-                    {b.status_validasi === "ditolak" && b.keterangan_tolak && (
-                      <p className="mt-2 text-xs font-medium text-rose-600">
-                        Alasan tolak: {b.keterangan_tolak}
+                    {b.catatan && (
+                      <p className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                        <span className="font-semibold">Catatan: </span>
+                        {b.catatan}
                       </p>
                     )}
+                  </div>
 
-                    {b.status_validasi === "menunggu" && (
-                      <>
-                        <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                    <a
+                      href={b.file_path}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-cyan-700 hover:bg-cyan-50"
+                    >
+                      Lihat File
+                      <ExternalLink
+                        className="h-3.5 w-3.5"
+                        aria-hidden="true"
+                      />
+                    </a>
+                    <div className="flex items-center gap-2">
+                      {isWaiting ? (
+                        <>
                           <Button
                             type="button"
+                            variant="secondary"
                             size="sm"
-                            loading={busyKey === `berkas-${b.id}`}
-                            onClick={() => void handleVerifyBerkas(b.id, "valid")}
-                          >
-                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                            Approve (Valid)
-                          </Button>
-
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="danger"
-                            disabled={busyKey === `berkas-${b.id}`}
+                            disabled={loadingBerkasId === b.id}
                             onClick={() => {
-                              setRejectingBerkasId(b.id);
+                              setRejectTarget({
+                                id: b.id,
+                                label: b.persyaratan_nama,
+                              });
                               setRejectReason("");
                             }}
+                            className="gap-1 border-rose-200 text-rose-700 hover:bg-rose-50"
                           >
                             <X className="h-3.5 w-3.5" aria-hidden="true" />
-                            Reject
+                            Tolak
                           </Button>
-                        </div>
-
-                        {rejectingBerkasId === b.id && (
-                          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3">
-                            <input
-                              type="text"
-                              value={rejectReason}
-                              onChange={(e) => setRejectReason(e.target.value)}
-                              placeholder="Tulis alasan penolakan berkas..."
-                              className="min-w-[200px] flex-1 rounded-xl border border-rose-300 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-rose-500 focus:outline-none"
-                            />
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="danger"
-                              loading={busyKey === `berkas-${b.id}`}
-                              onClick={() =>
-                                void handleVerifyBerkas(
-                                  b.id,
-                                  "ditolak",
-                                  rejectReason
-                                )
-                              }
-                            >
-                              Kirim Penolakan
-                            </Button>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="secondary"
-                              onClick={() => setRejectingBerkasId(null)}
-                            >
-                              Batal
-                            </Button>
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-
-          {/* Pembayaran */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
-            <div className="mb-4 flex items-center gap-2.5 border-b border-slate-100 pb-3">
-              <CreditCard className="h-5 w-5 text-cyan-600" aria-hidden="true" />
-              <h2 className="text-base font-bold text-[#1e293b]">
-                Status Pembayaran ({data.pembayaran.length})
-              </h2>
-            </div>
-
-            {data.pembayaran.length === 0 ? (
-              <p className="text-sm text-slate-500">
-                Belum ada tagihan pembayaran untuk pendaftaran ini.
-              </p>
-            ) : (
-              <div className="space-y-3">
-                {data.pembayaran.map((pay) => (
-                  <div
-                    key={pay.id}
-                    className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2.5">
-                        <span className="font-mono text-xs font-bold text-[#1e293b]">
-                          {pay.kode_invoice}
+                          <Button
+                            type="button"
+                            variant="primary"
+                            size="sm"
+                            loading={loadingBerkasId === b.id}
+                            disabled={loadingBerkasId === b.id}
+                            onClick={() => submitBerkasDecision(b.id, "Valid")}
+                            className="gap-1"
+                          >
+                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                            Setujui
+                          </Button>
+                        </>
+                      ) : b.status_validasi === "Valid" ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                          <CheckCircle2
+                            className="h-4 w-4"
+                            aria-hidden="true"
+                          />
+                          Sudah disetujui
                         </span>
-                        <StatusBadge status={pay.status_bayar} />
-                      </div>
-                      <p className="mt-1 text-xs text-slate-600">
-                        <strong className="text-[#1e293b]">
-                          {formatRupiah(pay.jumlah_bayar)}
-                        </strong>{" "}
-                        &bull; Metode:{" "}
-                        <span className="capitalize">
-                          {pay.metode_pembayaran}
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-700">
+                          <AlertCircle className="h-4 w-4" aria-hidden="true" />
+                          Menunggu unggah ulang
                         </span>
-                        {pay.waktu_bayar &&
-                          ` • Bayar: ${formatTanggal(pay.waktu_bayar)}`}
-                      </p>
-                      {pay.bukti_bayar_path && (
-                        <a
-                          href={pay.bukti_bayar_path}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-cyan-700 hover:underline"
-                        >
-                          Lihat bukti transfer
-                          <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                        </a>
                       )}
                     </div>
-
-                    {pay.status_bayar === "pending" && pay.bukti_bayar_path ? (
-                      <div className="flex flex-wrap gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          loading={busyKey === `pay-${pay.id}`}
-                          onClick={() =>
-                            void handleConfirmPayment(pay.id, "lunas")
-                          }
-                        >
-                          Konfirmasi Lunas
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="danger"
-                          disabled={busyKey === `pay-${pay.id}`}
-                          onClick={() =>
-                            void handleConfirmPayment(pay.id, "gagal")
-                          }
-                        >
-                          Tolak
-                        </Button>
-                      </div>
-                    ) : pay.status_bayar === "pending" ? (
-                      <span className="text-xs font-medium text-slate-400">
-                        Menunggu pendaftar membayar / unggah bukti
-                      </span>
-                    ) : null}
                   </div>
-                ))}
-              </div>
-            )}
-          </section>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Catatan Admin */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+        <h2 className="text-base font-bold text-[#1e293b]">
+          Catatan Panitia Admin
+        </h2>
+        <form onSubmit={handleSaveNote} className="mt-3 space-y-3">
+          <textarea
+            rows={3}
+            maxLength={500}
+            value={catatanAdmin}
+            onChange={(e) => setCatatanAdmin(e.target.value)}
+            placeholder="Tambahkan catatan internal atau pesan untuk pendaftar..."
+            className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-cyan-500 focus:outline-none"
+          />
+          <div className="flex justify-end">
+            <Button
+              type="submit"
+              variant="primary"
+              loading={savingNote}
+              className="gap-2"
+            >
+              <Save className="h-4 w-4" aria-hidden="true" />
+              Simpan Catatan
+            </Button>
+          </div>
+        </form>
+      </section>
+
+      <ModalDialog
+        open={Boolean(rejectTarget)}
+        onClose={() => setRejectTarget(null)}
+        title="Tolak Berkas Persyaratan"
+        subtitle={`Tuliskan alasan penolakan untuk ${rejectTarget?.label ?? ""}.`}
+      >
+        <div className="space-y-4">
+          <textarea
+            rows={3}
+            maxLength={300}
+            value={rejectReason}
+            onChange={(e) => setRejectReason(e.target.value)}
+            placeholder="Tuliskan alasan penolakan berkas..."
+            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none"
+          />
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setRejectTarget(null)}
+            >
+              Batal
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              disabled={rejectReason.trim().length < 3}
+              loading={loadingBerkasId === rejectTarget?.id}
+              onClick={() => {
+                if (!rejectTarget) return;
+                submitBerkasDecision(
+                  rejectTarget.id,
+                  "Ditolak",
+                  rejectReason.trim()
+                );
+              }}
+            >
+              Konfirmasi Tolak
+            </Button>
+          </div>
         </div>
-
-        {/* Right Column (5 cols): Verifikator Status + Nilai + Kelulusan */}
-        <div className="space-y-6 lg:col-span-5">
-          {/* Verifikasi & Catatan Verifikator */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
-            <h2 className="text-base font-bold text-[#1e293b]">
-              Verifikasi &amp; Catatan Verifikator
-            </h2>
-            <p className="mt-1 text-xs text-slate-500">
-              Ubah status administrasi pendaftaran dan berikan catatan bagi
-              pendaftar.
-            </p>
-
-            <div className="mt-4 space-y-3">
-              <label
-                htmlFor="catatan_verifikator"
-                className="block text-xs font-semibold text-slate-700"
-              >
-                Catatan Verifikator
-              </label>
-              <textarea
-                id="catatan_verifikator"
-                rows={3}
-                value={catatanVerifikator}
-                onChange={(e) => setCatatanVerifikator(e.target.value)}
-                placeholder="Catatan verifikasi atau alasan penolakan..."
-                className={INPUT_CLASS}
-              />
-
-              <div className="flex flex-wrap gap-2 pt-1">
-                <Button
-                  type="button"
-                  size="sm"
-                  loading={busyKey === "pendaftaran-status"}
-                  onClick={() =>
-                    void handleUpdatePendaftaranStatus("terverifikasi")
-                  }
-                >
-                  Setujui (Terverifikasi)
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="danger"
-                  disabled={busyKey === "pendaftaran-status"}
-                  onClick={() => void handleUpdatePendaftaranStatus("ditolak")}
-                >
-                  Tolak Pendaftaran
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  disabled={busyKey === "pendaftaran-status"}
-                  onClick={() => void handleUpdatePendaftaranStatus()}
-                >
-                  Simpan Catatan
-                </Button>
-              </div>
-            </div>
-          </section>
-
-          {/* Form Input Nilai Seleksi */}
-          <form
-            onSubmit={handleSaveNilai}
-            className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs"
-          >
-            <div className="mb-4 flex items-center gap-2.5 border-b border-slate-100 pb-3">
-              <Award className="h-5 w-5 text-cyan-600" aria-hidden="true" />
-              <div>
-                <h2 className="text-base font-bold text-[#1e293b]">
-                  Input Nilai Seleksi
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Bobot: Rapor 30% + CBT 50% + Wawancara 20%
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-700">
-                    Rapor (30%)
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    value={nilaiRapor}
-                    onChange={(e) =>
-                      handleScoreChange(e.target.value, setNilaiRapor)
-                    }
-                    placeholder="0–100"
-                    className={INPUT_CLASS}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-700">
-                    CBT (50%)
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    value={nilaiCbt}
-                    onChange={(e) =>
-                      handleScoreChange(e.target.value, setNilaiCbt)
-                    }
-                    placeholder="0–100"
-                    className={INPUT_CLASS}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-700">
-                    Wawancara (20%)
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    value={nilaiWawancara}
-                    onChange={(e) =>
-                      handleScoreChange(e.target.value, setNilaiWawancara)
-                    }
-                    placeholder="0–100"
-                    className={INPUT_CLASS}
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-600">
-                    Nilai Akhir (Otomatis)
-                  </span>
-                  <input
-                    type="text"
-                    readOnly
-                    value={previewNilaiAkhir}
-                    aria-label="Nilai akhir otomatis"
-                    className="w-24 bg-transparent text-right font-mono text-lg font-extrabold text-[#1e293b] focus:outline-none"
-                  />
-                </div>
-                <div className="flex items-center justify-between border-t border-slate-200/80 pt-2">
-                  <span className="text-xs font-medium text-slate-500">
-                    Hasil Otomatis (Batas &ge; {PASSING_GRADE_NILAI})
-                  </span>
-                  <StatusBadge status={previewAutoKelulusan} />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-700">
-                  Catatan Penguji
-                </label>
-                <textarea
-                  rows={2}
-                  value={catatanPenguji}
-                  onChange={(e) => setCatatanPenguji(e.target.value)}
-                  placeholder="Catatan evaluasi penguji..."
-                  className={INPUT_CLASS}
-                />
-              </div>
-
-              <Button
-                type="submit"
-                fullWidth
-                loading={busyKey === "nilai"}
-              >
-                Simpan Nilai Seleksi
-              </Button>
-            </div>
-          </form>
-
-          {/* Status Kelulusan (otomatis & read-only berdasarkan nilai akhir) */}
-          {data.status_pendaftaran === "selesai_seleksi" && (
-            <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-bold text-[#1e293b]">
-                    Hasil Kelulusan Akhir
-                  </h2>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Ditetapkan otomatis dari nilai akhir (&ge;{" "}
-                    {PASSING_GRADE_NILAI} = Lulus, &lt; {PASSING_GRADE_NILAI} =
-                    Tidak Lulus).
-                  </p>
-                </div>
-                <StatusBadge status={data.status_kelulusan} />
-              </div>
-            </section>
-          )}
-        </div>
-      </div>
+      </ModalDialog>
     </div>
   );
 }

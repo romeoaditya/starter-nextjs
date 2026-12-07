@@ -14,8 +14,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "SPMB — Sistem Penerimaan Mahasiswa/Peserta Didik Baru",
-  description: "Portal Pendaftaran dan Panel Admin Sistem Penerimaan Baru",
+  title: "SPMB SMK Tunas Media — Sistem Penerimaan Murid Baru",
+  description:
+    "Portal Pendaftaran dan Panel Admin SPMB SMK Tunas Media Tahun Ajaran 2026/2027",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

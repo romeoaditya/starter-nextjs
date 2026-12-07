@@ -2,8 +2,12 @@ import { redirect } from "next/navigation";
 import { Award, Database, Mail, ShieldCheck } from "lucide-react";
 import { getAuthSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { BOBOT_NILAI } from "@/lib/nilai";
-import { formatTanggal } from "@/lib/spmb";
+import {
+  BIAYA_PER_JURUSAN,
+  MAX_JURUSAN_PILIHAN,
+  formatRupiah,
+  formatTanggal,
+} from "@/lib/spmb";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 
 export default async function AdminPengaturanPage() {
@@ -12,14 +16,21 @@ export default async function AdminPengaturanPage() {
     redirect("/login");
   }
 
-  const [adminUser, jalurAktifCount, prodiAktifCount] = await Promise.all([
-    prisma.user.findUnique({
-      where: { id: Number(session.user.id) },
-      select: { email: true, role: true, is_active: true, created_at: true },
-    }),
-    prisma.jalurSeleksi.count({ where: { is_aktif: true } }),
-    prisma.programStudi.count({ where: { is_aktif: true } }),
-  ]);
+  const [adminUser, jurusanAktifCount, persyaratanAktifCount] =
+    await Promise.all([
+      prisma.user.findUnique({
+        where: { id: Number(session.user.id) },
+        select: {
+          nama: true,
+          email: true,
+          role: true,
+          is_active: true,
+          created_at: true,
+        },
+      }),
+      prisma.jurusan.count({ where: { is_aktif: true } }),
+      prisma.persyaratan.count({ where: { is_aktif: true } }),
+    ]);
 
   return (
     <div className="grid gap-5 md:grid-cols-2">
@@ -37,6 +48,12 @@ export default async function AdminPengaturanPage() {
         </div>
 
         <dl className="space-y-3 text-sm">
+          <div className="flex items-center justify-between gap-4">
+            <dt className="text-slate-500">Nama</dt>
+            <dd className="font-semibold text-[#1e293b]">
+              {adminUser?.nama ?? session.user.name ?? "Administrator"}
+            </dd>
+          </div>
           <div className="flex items-center justify-between gap-4">
             <dt className="flex items-center gap-2 text-slate-500">
               <Mail className="h-4 w-4 text-slate-400" aria-hidden="true" />
@@ -56,8 +73,7 @@ export default async function AdminPengaturanPage() {
             <dt className="text-slate-500">Status</dt>
             <dd>
               <StatusBadge
-                status={adminUser?.is_active ? "valid" : "ditolak"}
-                labelOverride={adminUser?.is_active ? "Aktif" : "Nonaktif"}
+                status={adminUser?.is_active ? "Aktif" : "Nonaktif"}
               />
             </dd>
           </div>
@@ -79,40 +95,40 @@ export default async function AdminPengaturanPage() {
           </div>
           <div>
             <h2 className="text-base font-bold text-[#1e293b]">
-              Konfigurasi Seleksi
+              Aturan Pendaftaran SPMB SMK Tunas Media
             </h2>
             <p className="text-xs text-slate-500">
-              Bobot nilai akhir &amp; ringkasan master data
+              Biaya jurusan &amp; ringkasan master data aktif
             </p>
           </div>
         </div>
 
         <dl className="space-y-3 text-sm">
           <div className="flex items-center justify-between">
-            <dt className="text-slate-500">Bobot Nilai Rapor</dt>
+            <dt className="text-slate-500">Biaya per Jurusan</dt>
             <dd className="font-bold text-[#1e293b]">
-              {Math.round(BOBOT_NILAI.rapor * 100)}%
+              {formatRupiah(BIAYA_PER_JURUSAN)}
             </dd>
           </div>
           <div className="flex items-center justify-between">
-            <dt className="text-slate-500">Bobot Nilai Ujian CBT</dt>
+            <dt className="text-slate-500">Maksimal Pilihan Jurusan</dt>
             <dd className="font-bold text-[#1e293b]">
-              {Math.round(BOBOT_NILAI.cbt * 100)}%
-            </dd>
-          </div>
-          <div className="flex items-center justify-between">
-            <dt className="text-slate-500">Bobot Nilai Wawancara</dt>
-            <dd className="font-bold text-[#1e293b]">
-              {Math.round(BOBOT_NILAI.wawancara * 100)}%
+              {MAX_JURUSAN_PILIHAN} Jurusan
             </dd>
           </div>
           <div className="flex items-center justify-between border-t border-slate-100 pt-3">
             <dt className="flex items-center gap-2 text-slate-500">
               <Database className="h-4 w-4 text-slate-400" aria-hidden="true" />
-              Master Data Aktif
+              Jurusan Aktif
             </dt>
             <dd className="font-semibold text-cyan-700">
-              {jalurAktifCount} Jalur &bull; {prodiAktifCount} Prodi
+              {jurusanAktifCount} Jurusan
+            </dd>
+          </div>
+          <div className="flex items-center justify-between">
+            <dt className="text-slate-500">Persyaratan Berkas Aktif</dt>
+            <dd className="font-semibold text-cyan-700">
+              {persyaratanAktifCount} Item
             </dd>
           </div>
         </dl>

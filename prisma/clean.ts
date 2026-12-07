@@ -10,14 +10,12 @@ const prisma = new PrismaClient({ adapter });
 
 async function main() {
   const counts = await prisma.$transaction(async (tx) => {
-    const nilai = await tx.nilaiSeleksi.deleteMany();
-    const berkas = await tx.berkasPendaftar.deleteMany();
-    const pembayaran = await tx.pembayaran.deleteMany();
+    const berkas = await tx.berkasPendaftaran.deleteMany();
+    const detail = await tx.detailPendaftaran.deleteMany();
     const pendaftaran = await tx.pendaftaran.deleteMany();
-    const pendaftar = await tx.pendaftar.deleteMany();
     const users = await tx.user.deleteMany();
-    const jalur = await tx.jalurSeleksi.deleteMany();
-    const prodi = await tx.programStudi.deleteMany();
+    const jurusan = await tx.jurusan.deleteMany();
+    const persyaratan = await tx.persyaratan.deleteMany();
 
     try {
       await tx.$executeRawUnsafe("DELETE FROM sqlite_sequence;");
@@ -26,18 +24,16 @@ async function main() {
     }
 
     return {
-      nilai_seleksi: nilai.count,
-      berkas_pendaftar: berkas.count,
-      pembayaran: pembayaran.count,
+      berkas_pendaftaran: berkas.count,
+      detail_pendaftaran: detail.count,
       pendaftaran: pendaftaran.count,
-      pendaftar: pendaftar.count,
       users: users.count,
-      jalur_seleksi: jalur.count,
-      program_studi: prodi.count,
+      jurusan: jurusan.count,
+      persyaratan: persyaratan.count,
     };
   });
 
-  console.log("Pembersihan data database selesai:", counts);
+  console.log("Pembersihan database selesai:", counts);
 }
 
 main()

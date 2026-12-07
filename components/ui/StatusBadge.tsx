@@ -1,28 +1,22 @@
 type BadgeTone = "green" | "amber" | "red" | "slate";
 
 const STATUS_META: Record<string, { label: string; tone: BadgeTone }> = {
-  // status_pendaftaran
-  draft: { label: "Draft", tone: "slate" },
-  menunggu_pembayaran: { label: "Menunggu Pembayaran", tone: "amber" },
-  menunggu_verifikasi: { label: "Menunggu Verifikasi", tone: "amber" },
+  // Verifikasi & Berkas (Rubrik + kompatibilitas lowercase)
+  menunggu: { label: "Menunggu", tone: "amber" },
+  valid: { label: "Valid", tone: "green" },
   terverifikasi: { label: "Terverifikasi", tone: "green" },
   ditolak: { label: "Ditolak", tone: "red" },
-  selesai_seleksi: { label: "Selesai Seleksi", tone: "green" },
 
-  // status_kelulusan
-  belum_diumumkan: { label: "Belum Diumumkan", tone: "slate" },
-  lulus: { label: "Lulus", tone: "green" },
-  tidak_lulus: { label: "Tidak Lulus", tone: "red" },
-
-  // status_validasi (berkas)
-  menunggu: { label: "Menunggu Validasi", tone: "amber" },
-  valid: { label: "Valid", tone: "green" },
-
-  // status_bayar
-  pending: { label: "Menunggu Konfirmasi", tone: "amber" },
-  lunas: { label: "Lunas", tone: "green" },
+  // Pembayaran
+  pending: { label: "Pending", tone: "amber" },
+  sukses: { label: "Sukses", tone: "green" },
   gagal: { label: "Gagal", tone: "red" },
-  kedaluwarsa: { label: "Kedaluwarsa", tone: "slate" },
+
+  // Umum / Master
+  aktif: { label: "Aktif", tone: "green" },
+  nonaktif: { label: "Nonaktif", tone: "slate" },
+  wajib: { label: "Wajib", tone: "amber" },
+  opsional: { label: "Opsional", tone: "slate" },
 };
 
 const TONE_CLASSES: Record<BadgeTone, string> = {
@@ -43,7 +37,8 @@ export function StatusBadge({
   labelOverride,
   className = "",
 }: StatusBadgeProps) {
-  const meta = STATUS_META[status] ?? {
+  const normalized = status.trim().toLowerCase();
+  const meta = STATUS_META[normalized] ?? {
     label: status.replaceAll("_", " "),
     tone: "slate" as BadgeTone,
   };

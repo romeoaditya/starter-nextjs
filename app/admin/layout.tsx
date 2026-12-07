@@ -22,15 +22,9 @@ export default async function AdminLayout({
     redirect("/daftar");
   }
 
-  const [pendingBerkas, pendingPembayaran] = await Promise.all([
-    prisma.berkasPendaftar.count({ where: { status_validasi: "menunggu" } }),
-    prisma.pembayaran.count({
-      where: {
-        status_bayar: "pending",
-        bukti_bayar_path: { not: null },
-      },
-    }),
-  ]);
+  const pendingBerkas = await prisma.berkasPendaftaran.count({
+    where: { status_validasi: "Menunggu" },
+  });
 
   const navItems: DashboardNavItem[] = [
     { href: "/admin/dashboard", label: "Dashboard", icon: "dashboard", exact: true },
@@ -42,22 +36,15 @@ export default async function AdminLayout({
       icon: "verifikasi",
       badge: pendingBerkas > 0 ? pendingBerkas : undefined,
     },
-    {
-      href: "/admin/pembayaran",
-      label: "Pembayaran",
-      icon: "pembayaran",
-      badge: pendingPembayaran > 0 ? pendingPembayaran : undefined,
-    },
-    { href: "/admin/nilai", label: "Nilai & Kelulusan", icon: "nilai" },
     { href: "/admin/pengaturan", label: "Pengaturan", icon: "pengaturan" },
   ];
 
-  const adminName = session.user.email?.split("@")[0] || "Admin";
+  const adminName = session.user.name || session.user.email?.split("@")[0] || "Admin";
 
   return (
     <DashboardShell
-      brandTitle="SPMB 2026"
-      brandSubtitle="Panel Admin"
+      brandTitle="SMK Tunas Media"
+      brandSubtitle="Panel Admin SPMB"
       userName={adminName}
       userEmail={session.user.email ?? ""}
       navItems={navItems}
@@ -71,37 +58,24 @@ export default async function AdminLayout({
         "/admin/pendaftaran": {
           title: "Data Pendaftaran",
           subtitle:
-            "Filter status dan jalur seleksi, lalu klik baris untuk melihat detail.",
+            "Filter status verifikasi, pembayaran, dan jurusan pilihan calon murid.",
         },
         "/admin/master": {
           title: "Master Data SPMB",
           subtitle:
-            "Kelola data jalur seleksi dan program studi yang dibuka.",
+            "Kelola kompetensi keahlian (jurusan) dan daftar persyaratan unggah berkas.",
         },
         "/admin/verifikasi": {
           title: "Verifikasi Berkas Pendaftar",
           subtitle:
-            "Tinjau berkas yang diunggah calon pendaftar dan lakukan validasi.",
-        },
-        "/admin/pembayaran": {
-          title: "Monitoring & Konfirmasi Pembayaran",
-          subtitle:
-            "Konfirmasi transfer manual yang masuk atau pantau riwayat tagihan.",
-        },
-        "/admin/nilai": {
-          title: "Nilai Seleksi & Kelulusan",
-          subtitle:
-            "Input nilai rapor, CBT, wawancara serta tetapkan kelulusan peserta.",
+            "Periksa berkas calon murid per pendaftar, tinjau file, lalu setujui atau tolak.",
         },
         "/admin/pengaturan": {
-          title: "Pengaturan Panel Admin",
-          subtitle: "Informasi akun admin dan konfigurasi bobot seleksi aktif.",
+          title: "Pengaturan Sistem & Akun",
+          subtitle:
+            "Informasi akun pengelola serta konfigurasi biaya dan batas pilihan SPMB.",
         },
       }}
-      sidebarCardTitle="Antrian Verifikasi"
-      sidebarCardDesc={`${pendingBerkas} berkas & ${pendingPembayaran} pembayaran menunggu tindakan.`}
-      sidebarCardHref="/admin/pendaftaran"
-      sidebarCardCta="Buka Pendaftaran"
     >
       {children}
     </DashboardShell>

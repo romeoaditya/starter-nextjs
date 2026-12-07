@@ -11,55 +11,59 @@ import {
   CheckCircle2,
   Clock,
   Copy,
-  ExternalLink,
-  FileText,
+  CreditCard,
+  FileCheck2,
   Printer,
   QrCode,
-  ReceiptText,
-  UploadCloud,
+  RefreshCw,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { ModalDialog } from "@/components/ui/ModalDialog";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { formatRupiah, formatTanggal } from "@/lib/spmb";
+import {
+  BIAYA_PER_JURUSAN,
+  PAYMENT_TIMEOUT_MS,
+  formatRupiah,
+  formatTanggal,
+} from "@/lib/spmb";
 
-export interface PembayaranRow {
-  id: number;
-  pendaftaran_id: number;
-  kode_invoice: string;
-  jumlah_bayar: number;
-  metode_pembayaran: string;
-  bukti_bayar_path: string | null;
-  status_bayar: string;
-  waktu_bayar: string | null;
-  created_at: string;
-}
-
-export interface PendaftaranWithPayments {
+export interface CheckoutPendaftaranData {
   id: number;
   no_pendaftaran: string;
-  status_pendaftaran: string;
-  jalur_seleksi: {
-    nama_jalur: string;
-    biaya_pendaftaran: number;
+  status_verifikasi: string;
+  status_pembayaran: string;
+  total_bayar: number;
+  metode_bayar: string | null;
+  payment_started_at: string | null;
+  waktu_bayar: string | null;
+  catatan_admin: string | null;
+  user: {
+    nama: string;
+    email: string;
+    asal_sekolah: string | null;
+    no_hp: string | null;
   };
-  program_studi: {
-    jenjang: string;
-    nama_prodi: string;
-  };
-  pembayaran: PembayaranRow[];
+  detail_pendaftaran: {
+    id: number;
+    pilihan_ke: number;
+    jurusan: {
+      id: number;
+      kode_jurusan: string;
+      nama_jurusan: string;
+    };
+  }[];
+  berkas_pendaftaran: {
+    id: number;
+    status_validasi: string;
+    catatan: string | null;
+    persyaratan: {
+      id: number;
+      nama: string;
+      wajib: boolean;
+    };
+  }[];
 }
 
-export interface ApplicantNotaInfo {
-  nama_lengkap: string;
-  email: string;
-  no_hp: string;
-}
-
-const MAX_BYTES = 2 * 1024 * 1024;
-const ALLOWED_TYPES = ["image/jpeg", "image/png", "application/pdf"];
-const QRIS_DURATION_MS = 5 * 60 * 1000;
-const BANK_ACCOUNT_NUMBER = "1320004567890";
+const BANK_VA_PREFIX = "88012026";
 
 function isFinderCell(row: number, col: number, size: number): boolean | null {
   const zones = [
@@ -88,1109 +92,550 @@ function QrisMatrix({ seedText }: { seedText: string }) {
       hash = Math.imul(hash, 16777619);
     }
 
-    const grid: boolean[] = [];
+    const list: boolean[] = [];
     for (let r = 0; r < size; r++) {
       for (let c = 0; c < size; c++) {
         const finder = isFinderCell(r, c, size);
         if (finder !== null) {
-          grid.push(finder);
-        } else if (
-          (r === 7 && (c < 8 || c >= size - 8)) ||
-          (c === 7 && (r < 8 || r >= size - 8)) ||
-          (r === size - 8 && c < 8) ||
-          (c === size - 8 && r < 8)
-        ) {
-          grid.push(false);
+          list.push(finder);
         } else {
-          hash ^= r * 31 + c * 17;
+          hash ^= (r * 31 + c * 17) & 0xff;
           hash = Math.imul(hash, 16777619);
-          grid.push((hash >>> 0) % 2 === 0);
+          list.push((hash & 1) === 1);
         }
       }
     }
-    return grid;
+    return list;
   }, [seedText]);
 
   return (
     <div
-      className="mx-auto grid w-fit gap-[2px] rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
+      className="mx-auto grid w-44 rounded-xl border border-slate-200 bg-white p-2.5 shadow-2xs"
       style={{ gridTemplateColumns: "repeat(21, minmax(0, 1fr))" }}
-      aria-label={`Kode QRIS untuk ${seedText}`}
+      aria-label="Simulasi QRIS Pembayaran SPMB"
     >
       {cells.map((filled, idx) => (
         <span
           key={idx}
-          className={`h-2 w-2 rounded-[1px] sm:h-2.5 sm:w-2.5 ${
-            filled ? "bg-[#1e293b]" : "bg-white"
-          }`}
+          className={`aspect-square ${filled ? "bg-[#1e293b]" : "bg-white"}`}
         />
       ))}
     </div>
   );
 }
 
-function formatCountdown(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-}
-
-function NotaPembayaranCard({
-  pendaftaran,
-  payment,
-  applicantInfo,
-}: {
-  pendaftaran: PendaftaranWithPayments;
-  payment: PembayaranRow;
-  applicantInfo: ApplicantNotaInfo;
-}) {
-  const methodLabel =
-    payment.metode_pembayaran === "qris"
-      ? "Simulasi QRIS"
-      : payment.metode_pembayaran === "midtrans"
-        ? "Midtrans"
-        : "Transfer Manual";
-
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-6 text-[#1e293b]">
-      {/* Receipt Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-dashed border-slate-300 pb-5">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 p-1.5">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/logo-oxford.svg"
-              alt="Logo SPMB"
-              className="h-full w-auto object-contain"
-            />
-          </div>
-          <div>
-            <p className="text-base font-extrabold tracking-tight text-[#1e293b]">
-              Panitia SPMB 2026
-            </p>
-            <p className="text-xs text-slate-500">
-              Bukti / Nota Pembayaran Biaya Pendaftaran
-            </p>
-          </div>
-        </div>
-
-        <div className="text-right">
-          <span className="inline-flex items-center rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-emerald-700">
-            LUNAS
-          </span>
-          <p className="mt-1 font-mono text-xs font-bold text-slate-600">
-            {payment.kode_invoice}
-          </p>
-        </div>
-      </div>
-
-      {/* Details Grid */}
-      <div className="grid gap-4 border-b border-dashed border-slate-300 py-5 text-xs sm:grid-cols-2">
-        <div className="space-y-2">
-          <div>
-            <span className="block text-slate-400">Nomor Pendaftaran</span>
-            <span className="font-mono text-sm font-bold text-cyan-700">
-              {pendaftaran.no_pendaftaran}
-            </span>
-          </div>
-          <div>
-            <span className="block text-slate-400">Nama Pendaftar</span>
-            <span className="text-sm font-bold text-[#1e293b]">
-              {applicantInfo.nama_lengkap}
-            </span>
-          </div>
-          <div>
-            <span className="block text-slate-400">Kontak Akun</span>
-            <span className="font-medium text-slate-700">
-              {applicantInfo.email} &bull; {applicantInfo.no_hp}
-            </span>
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <div>
-            <span className="block text-slate-400">Program Studi &amp; Jalur</span>
-            <span className="text-sm font-bold text-[#1e293b]">
-              {pendaftaran.program_studi.jenjang}{" "}
-              {pendaftaran.program_studi.nama_prodi}
-            </span>
-            <span className="block text-slate-500">
-              {pendaftaran.jalur_seleksi.nama_jalur}
-            </span>
-          </div>
-          <div>
-            <span className="block text-slate-400">Metode Pembayaran</span>
-            <span className="font-semibold text-[#1e293b]">{methodLabel}</span>
-          </div>
-          <div>
-            <span className="block text-slate-400">Waktu Lunas</span>
-            <span className="font-semibold text-[#1e293b]">
-              {payment.waktu_bayar
-                ? formatTanggal(payment.waktu_bayar)
-                : formatTanggal(payment.created_at)}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Total Paid */}
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 px-4 py-3.5">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Total Biaya Pendaftaran
-          </p>
-          <p className="text-[11px] text-slate-400">
-            Simpan nota ini sebagai bukti pembayaran resmi.
-          </p>
-        </div>
-        <p className="font-mono text-xl font-extrabold text-[#1e293b]">
-          {formatRupiah(payment.jumlah_bayar)}
-        </p>
-      </div>
-    </div>
-  );
+function formatCountdown(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const minutes = Math.floor(totalSec / 60);
+  const seconds = totalSec % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
 export function PembayaranClient({
-  pendaftaranList,
-  applicantInfo,
+  initialPendaftaran,
+  requiredCount,
   initialNowMs,
 }: {
-  pendaftaranList: PendaftaranWithPayments[];
-  applicantInfo: ApplicantNotaInfo;
+  initialPendaftaran: CheckoutPendaftaranData;
+  requiredCount: number;
   initialNowMs: number;
 }) {
   const router = useRouter();
-  const [selectedPendaftaranId, setSelectedPendaftaranId] = useState<number>(
-    pendaftaranList[0]?.id ?? 0
+  const [pendaftaran, setPendaftaran] =
+    useState<CheckoutPendaftaranData>(initialPendaftaran);
+  const [selectedMethod, setSelectedMethod] = useState<"qris" | "va">(
+    initialPendaftaran.metode_bayar === "va" ? "va" : "qris"
   );
-  const [isUploading, setIsUploading] = useState(false);
-  const [isCreating, setIsCreating] = useState(false);
-  const [isSimulating, setIsSimulating] = useState(false);
-  const [dragActive, setDragActive] = useState(false);
-  const [copiedRekening, setCopiedRekening] = useState(false);
-  const [notaModalOpen, setNotaModalOpen] = useState(false);
-  const [nowMs, setNowMs] = useState<number>(initialNowMs);
-  const [viewTabByPaymentId, setViewTabByPaymentId] = useState<
-    Record<number, "manual" | "qris">
-  >({});
-  const [paymentOverrideById, setPaymentOverrideById] = useState<
-    Record<number, PembayaranRow>
-  >({});
-  const [feedback, setFeedback] = useState<{
-    type: "error" | "success";
-    message: string;
-  } | null>(null);
+  const [nowMs, setNowMs] = useState(initialNowMs);
+  const [loadingAction, setLoadingAction] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
+  const [copiedVa, setCopiedVa] = useState(false);
+  const expiredSentRef = useRef(false);
 
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const expiredTriggeredRef = useRef<number | null>(null);
+  const isVerified = pendaftaran.status_verifikasi === "Terverifikasi";
+  const isPaid = pendaftaran.status_pembayaran === "Sukses";
+  const isFailed = pendaftaran.status_pembayaran === "Gagal";
+  const isSessionActive =
+    pendaftaran.status_pembayaran === "Pending" &&
+    Boolean(pendaftaran.payment_started_at);
 
-  const activePendaftaran =
-    pendaftaranList.find((p) => p.id === selectedPendaftaranId) ??
-    pendaftaranList[0];
+  const deadlineMs = useMemo(() => {
+    if (!pendaftaran.payment_started_at) return 0;
+    return (
+      new Date(pendaftaran.payment_started_at).getTime() + PAYMENT_TIMEOUT_MS
+    );
+  }, [pendaftaran.payment_started_at]);
 
-  const rawLatestPayment = activePendaftaran?.pembayaran[0] ?? null;
-  const latestPayment = rawLatestPayment
-    ? (paymentOverrideById[rawLatestPayment.id] ?? rawLatestPayment)
-    : null;
-
-  const hasPendingQrisTimer =
-    latestPayment?.status_bayar === "pending" &&
-    latestPayment?.metode_pembayaran === "qris";
-
-  const activeTab: "manual" | "qris" =
-    latestPayment && viewTabByPaymentId[latestPayment.id]
-      ? viewTabByPaymentId[latestPayment.id]
-      : latestPayment?.metode_pembayaran === "qris"
-        ? "qris"
-        : "manual";
-
-  const isQrisActive =
-    latestPayment?.status_bayar === "pending" && activeTab === "qris";
-
-  const remainingSeconds = useMemo(() => {
-    if (!hasPendingQrisTimer || !latestPayment) return 0;
-    const expiresAt =
-      new Date(latestPayment.created_at).getTime() + QRIS_DURATION_MS;
-    return Math.max(0, Math.ceil((expiresAt - nowMs) / 1000));
-  }, [hasPendingQrisTimer, latestPayment, nowMs]);
+  const remainingMs = isSessionActive ? Math.max(0, deadlineMs - nowMs) : 0;
 
   useEffect(() => {
-    if (!hasPendingQrisTimer || !latestPayment) return;
-
-    const immediate = setTimeout(() => {
-      setNowMs(Date.now());
-    }, 0);
+    if (!isSessionActive) return;
+    expiredSentRef.current = false;
     const timer = setInterval(() => {
-      setNowMs(Date.now());
+      setNowMs((prev) => prev + 1000);
     }, 1000);
+    return () => clearInterval(timer);
+  }, [isSessionActive, pendaftaran.payment_started_at]);
 
-    return () => {
-      clearTimeout(immediate);
-      clearInterval(timer);
-    };
-  }, [hasPendingQrisTimer, latestPayment]);
-
+  // Otomatis tandai Gagal di server begitu waktu 10 menit habis
   useEffect(() => {
-    if (
-      !hasPendingQrisTimer ||
-      !latestPayment ||
-      remainingSeconds > 0 ||
-      expiredTriggeredRef.current === latestPayment.id
-    ) {
-      return;
-    }
+    if (!isSessionActive || remainingMs > 0 || expiredSentRef.current) return;
+    expiredSentRef.current = true;
 
-    expiredTriggeredRef.current = latestPayment.id;
-    void (async () => {
+    async function expireOnServer() {
       try {
-        const res = await fetch("/api/pembayaran/simulasi", {
+        const res = await fetch("/api/pembayaran", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            pembayaran_id: latestPayment.id,
-            action: "expire_qris",
+            pendaftaran_id: pendaftaran.id,
+            action: "expire",
           }),
         });
         const data = await res.json();
-        if (data?.pembayaran) {
-          setPaymentOverrideById((prev) => ({
+        if (res.ok && data.pendaftaran) {
+          setPendaftaran((prev) => ({
             ...prev,
-            [latestPayment.id]: data.pembayaran,
+            status_pembayaran: data.pendaftaran.status_pembayaran,
           }));
+          setErrorMsg(
+            data.message ||
+              "Batas waktu 10 menit telah habis. Status pembayaran menjadi Gagal."
+          );
+          router.refresh();
         }
-        setFeedback({
-          type: "error",
-          message:
-            "Waktu pembayaran QRIS (5 menit) telah habis. Silakan buat tagihan baru.",
-        });
-        router.refresh();
       } catch {
-        // Ignore transient network errors; server will also expire on reload
+        // biarkan user klik coba bayar ulang
       }
-    })();
-  }, [hasPendingQrisTimer, latestPayment, remainingSeconds, router]);
-
-  if (pendaftaranList.length === 0) {
-    return (
-      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-2xs">
-        <FileText className="mx-auto h-10 w-10 text-slate-400" aria-hidden="true" />
-        <h2 className="mt-3 text-lg font-bold text-[#1e293b]">
-          Belum Ada Pendaftaran Aktif
-        </h2>
-        <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
-          Pilih jalur seleksi dan program studi terlebih dahulu untuk membuat
-          tagihan pembayaran biaya pendaftaran.
-        </p>
-        <div className="mt-6">
-          <Link
-            href="/daftar/pilih-jalur"
-            className="btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold"
-          >
-            Pilih Jalur &amp; Prodi
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </Link>
-        </div>
-      </div>
-    );
-  }
-
-  async function handleCopyRekening() {
-    try {
-      await navigator.clipboard.writeText(BANK_ACCOUNT_NUMBER);
-      setCopiedRekening(true);
-      setTimeout(() => setCopiedRekening(false), 1800);
-    } catch {
-      // Clipboard may be restricted in non-HTTPS contexts
     }
-  }
 
-  async function handleCreateInvoice() {
-    setFeedback(null);
-    setIsCreating(true);
+    expireOnServer();
+  }, [isSessionActive, remainingMs, pendaftaran.id, router]);
+
+  async function callPaymentAction(action: "start" | "confirm" | "expire") {
+    setLoadingAction(action);
+    setErrorMsg("");
+    setSuccessMsg("");
+
     try {
       const res = await fetch("/api/pembayaran", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pendaftaran_id: activePendaftaran.id }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setFeedback({
-          type: "error",
-          message: data?.error || "Gagal membuat tagihan pembayaran.",
-        });
-        return;
-      }
-      expiredTriggeredRef.current = null;
-      setNowMs(Date.now());
-      setFeedback({
-        type: "success",
-        message: "Tagihan pembayaran berhasil dibuat.",
-      });
-      router.refresh();
-    } catch {
-      setFeedback({
-        type: "error",
-        message: "Terjadi gangguan jaringan saat membuat tagihan.",
-      });
-    } finally {
-      setIsCreating(false);
-    }
-  }
-
-  async function handleSimulasiAction(
-    action: "activate_qris" | "switch_manual" | "confirm_qris"
-  ) {
-    if (!latestPayment) return;
-    setFeedback(null);
-
-    if (action === "switch_manual") {
-      setViewTabByPaymentId((prev) => ({
-        ...prev,
-        [latestPayment.id]: "manual",
-      }));
-      return;
-    }
-
-    if (
-      action === "activate_qris" &&
-      latestPayment.metode_pembayaran === "qris"
-    ) {
-      setViewTabByPaymentId((prev) => ({
-        ...prev,
-        [latestPayment.id]: "qris",
-      }));
-      setNowMs(Date.now());
-      return;
-    }
-
-    setIsSimulating(true);
-    try {
-      const res = await fetch("/api/pembayaran/simulasi", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          pembayaran_id: latestPayment.id,
+          pendaftaran_id: pendaftaran.id,
           action,
+          metode_bayar: selectedMethod,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        if (data?.pembayaran) {
-          setPaymentOverrideById((prev) => ({
-            ...prev,
-            [latestPayment.id]: data.pembayaran,
-          }));
-        }
-        setFeedback({
-          type: "error",
-          message: data?.error || "Gagal memproses simulasi pembayaran.",
-        });
-        router.refresh();
-        return;
-      }
-      if (data?.pembayaran) {
-        setPaymentOverrideById((prev) => ({
-          ...prev,
-          [latestPayment.id]: data.pembayaran,
-        }));
-      }
-      if (action === "activate_qris") {
-        expiredTriggeredRef.current = null;
-        setViewTabByPaymentId((prev) => ({
-          ...prev,
-          [latestPayment.id]: "qris",
-        }));
-      }
-      setNowMs(Date.now());
-      if (action === "confirm_qris") {
-        setFeedback({
-          type: "success",
-          message:
-            data?.message ||
-            "Pembayaran QRIS berhasil dikonfirmasi dan status menjadi Lunas.",
-        });
-      }
-      router.refresh();
-    } catch {
-      setFeedback({
-        type: "error",
-        message: "Terjadi gangguan jaringan saat memproses simulasi.",
-      });
-    } finally {
-      setIsSimulating(false);
-    }
-  }
-
-  async function handleUploadBukti(file: File) {
-    if (!latestPayment) return;
-    setFeedback(null);
-
-    if (!ALLOWED_TYPES.includes(file.type)) {
-      setFeedback({
-        type: "error",
-        message: "Format bukti transfer harus JPG, PNG, atau PDF.",
-      });
-      return;
-    }
-
-    if (file.size > MAX_BYTES) {
-      setFeedback({
-        type: "error",
-        message: "Ukuran file melebihi batas maksimum 2MB.",
-      });
-      return;
-    }
-
-    setIsUploading(true);
-    try {
-      const formData = new FormData();
-      formData.append("pembayaran_id", String(latestPayment.id));
-      formData.append("file", file);
-
-      const res = await fetch("/api/pembayaran/bukti", {
-        method: "POST",
-        body: formData,
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setFeedback({
-          type: "error",
-          message: data?.error || "Gagal mengunggah bukti transfer.",
-        });
+        setErrorMsg(data?.error || "Gagal memproses pembayaran.");
+        setLoadingAction(null);
         return;
       }
 
-      if (data?.pembayaran) {
-        setPaymentOverrideById((prev) => ({
+      if (data.pendaftaran) {
+        setPendaftaran((prev) => ({
           ...prev,
-          [latestPayment.id]: data.pembayaran,
+          status_pembayaran: data.pendaftaran.status_pembayaran,
+          metode_bayar: data.pendaftaran.metode_bayar,
+          payment_started_at: data.pendaftaran.payment_started_at,
+          waktu_bayar: data.pendaftaran.waktu_bayar,
         }));
       }
-      setViewTabByPaymentId((prev) => ({
-        ...prev,
-        [latestPayment.id]: "manual",
-      }));
-      setFeedback({
-        type: "success",
-        message:
-          data?.message ||
-          "Bukti transfer berhasil diunggah dan menunggu konfirmasi admin.",
-      });
+
+      if (data.serverNowMs) {
+        setNowMs(data.serverNowMs);
+      }
+
+      if (action === "confirm") {
+        setSuccessMsg(
+          data.message || "Pembayaran berhasil dikonfirmasi. Kartu Peserta siap dicetak."
+        );
+      } else if (action === "start") {
+        setSuccessMsg(
+          "Sesi E-Payment dimulai. Selesaikan konfirmasi dalam 10 menit."
+        );
+      } else {
+        setErrorMsg(data.message || "Waktu pembayaran habis (Gagal).");
+      }
+
       router.refresh();
     } catch {
-      setFeedback({
-        type: "error",
-        message: "Terjadi gangguan jaringan saat mengunggah bukti transfer.",
-      });
+      setErrorMsg("Kesalahan jaringan saat menghubungi layanan pembayaran.");
     } finally {
-      setIsUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
+      setLoadingAction(null);
     }
   }
 
-  const lunasPaymentForNota =
-    latestPayment?.status_bayar === "lunas"
-      ? latestPayment
-      : activePendaftaran.pembayaran.find((p) => p.status_bayar === "lunas") ??
-        null;
+  const vaNumber = `${BANK_VA_PREFIX}${String(pendaftaran.id).padStart(4, "0")}`;
+  const jurusanCount = pendaftaran.detail_pendaftaran.length;
 
   return (
-    <>
-      <div className="space-y-6 print:hidden">
-        {/* Clean Header Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
-          <div className="space-y-1">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Nomor Pendaftaran Aktif
-            </p>
-            {pendaftaranList.length > 1 ? (
-              <select
-                value={activePendaftaran.id}
-                onChange={(e) => {
-                  setFeedback(null);
-                  setSelectedPendaftaranId(Number(e.target.value));
-                }}
-                className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-[#1e293b] focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/20"
-              >
-                {pendaftaranList.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.no_pendaftaran} — {p.program_studi.jenjang}{" "}
-                    {p.program_studi.nama_prodi} ({p.jalur_seleksi.nama_jalur})
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <p className="text-base font-bold text-[#1e293b]">
-                <span className="font-mono text-cyan-700">
-                  {activePendaftaran.no_pendaftaran}
-                </span>{" "}
-                &mdash; {activePendaftaran.program_studi.jenjang}{" "}
-                {activePendaftaran.program_studi.nama_prodi} (
-                {activePendaftaran.jalur_seleksi.nama_jalur})
+    <div className="space-y-6">
+      {/* Status Verifikasi Guard Banner */}
+      {!isVerified && (
+        <div
+          role="alert"
+          className="flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-5 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex items-start gap-3">
+            <AlertCircle
+              className="mt-0.5 h-5 w-5 shrink-0 text-amber-600"
+              aria-hidden="true"
+            />
+            <div>
+              <p className="text-sm font-bold text-amber-900">
+                Pembayaran Terkunci Sebelum Berkas Terverifikasi
               </p>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-slate-500">
-              Status Pendaftaran:
-            </span>
-            <StatusBadge status={activePendaftaran.status_pendaftaran} />
-          </div>
-        </div>
-
-        {!latestPayment ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-2xs">
-            <ReceiptText className="mx-auto h-10 w-10 text-cyan-600" aria-hidden="true" />
-            <h2 className="mt-3 text-lg font-bold text-[#1e293b]">
-              Tagihan Pembayaran Belum Dibuat
-            </h2>
-            <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
-              Biaya pendaftaran sebesar{" "}
-              <strong className="text-[#1e293b]">
-                {formatRupiah(activePendaftaran.jalur_seleksi.biaya_pendaftaran)}
-              </strong>{" "}
-              untuk {activePendaftaran.jalur_seleksi.nama_jalur}.
-            </p>
-            <div className="mt-6">
-              <Button
-                type="button"
-                loading={isCreating}
-                onClick={handleCreateInvoice}
-              >
-                Buat Tagihan Pembayaran
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </Button>
+              <p className="mt-0.5 text-xs text-amber-800">
+                Status verifikasi berkas Anda saat ini adalah{" "}
+                <span className="font-bold">{pendaftaran.status_verifikasi}</span>.
+                Tombol Bayar akan aktif otomatis setelah seluruh berkas wajib
+                disetujui admin.
+              </p>
             </div>
           </div>
-        ) : (
-          <div className="grid gap-6 lg:grid-cols-12">
-            {/* Left: Prominent Invoice Card (5 cols) */}
-            {(() => {
-              const showQrisCard =
-                latestPayment.status_bayar === "pending"
-                  ? isQrisActive
-                  : latestPayment.metode_pembayaran === "qris";
-              return (
-            <section className="flex flex-col justify-between rounded-2xl bg-[#1e293b] p-6 text-white shadow-sm lg:col-span-5">
-              <div>
-                <div className="flex items-center justify-between gap-3">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-cyan-500/20 px-3 py-1 text-xs font-bold text-cyan-300">
-                    {showQrisCard ? (
-                      <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
-                    ) : (
-                      <ReceiptText className="h-3.5 w-3.5" aria-hidden="true" />
-                    )}
-                    {showQrisCard
-                      ? "Simulasi QRIS"
-                      : "Transfer Manual"}
-                  </span>
-                  <StatusBadge status={latestPayment.status_bayar} />
-                </div>
+          <Link
+            href="/daftar/berkas"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-amber-300 bg-white px-4 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+          >
+            Cek Berkas Saya
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </Link>
+        </div>
+      )}
 
-                <div className="mt-6">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                    Kode Invoice
-                  </p>
-                  <p className="mt-1.5 font-mono text-xl font-extrabold tracking-tight text-white">
-                    {latestPayment.kode_invoice}
-                  </p>
-                </div>
+      {errorMsg && (
+        <div
+          role="alert"
+          className="flex items-center gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+        >
+          <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
 
-                <div className="mt-6 rounded-2xl border border-slate-700/80 bg-slate-800/60 p-4">
-                  <p className="text-xs text-slate-400">Total Tagihan</p>
-                  <p className="mt-1 text-3xl font-extrabold tracking-tight text-cyan-300">
-                    {formatRupiah(latestPayment.jumlah_bayar)}
-                  </p>
-                  <p className="mt-1 text-[11px] text-slate-400">
-                    Dibuat pada {formatTanggal(latestPayment.created_at)}
-                  </p>
-                </div>
-              </div>
+      {successMsg && (
+        <div
+          role="status"
+          className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{successMsg}</span>
+        </div>
+      )}
 
-              {/* Payment Method Detail Box */}
-              {showQrisCard ? (
-                <div className="mt-6 rounded-2xl border border-slate-700/80 bg-slate-900/50 p-4 text-xs">
-                  <div className="flex items-center gap-2 font-bold text-white">
-                    <QrCode className="h-4 w-4 text-cyan-400" aria-hidden="true" />
-                    <span>Simulasi E-Payment QRIS</span>
-                  </div>
-                  <p className="mt-2 leading-relaxed text-slate-300">
-                    Selesaikan pembayaran QRIS dalam waktu{" "}
-                    <strong className="text-cyan-300">5 menit</strong>. Status
-                    pembayaran otomatis berubah menjadi{" "}
-                    <strong className="text-emerald-300">Lunas</strong> setelah
-                    konfirmasi berhasil.
-                  </p>
-                </div>
-              ) : (
-                <div className="mt-6 rounded-2xl border border-slate-700/80 bg-slate-900/50 p-4 text-xs">
-                  <div className="flex items-center gap-2 font-bold text-white">
-                    <Building2 className="h-4 w-4 text-cyan-400" aria-hidden="true" />
-                    <span>Rekening Tujuan Transfer</span>
-                  </div>
-                  <dl className="mt-3 space-y-1.5 text-slate-300">
-                    <div className="flex justify-between gap-3">
-                      <dt className="text-slate-400">Bank</dt>
-                      <dd className="font-semibold text-white">Bank Mandiri</dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-3">
-                      <dt className="text-slate-400">No. Rekening</dt>
-                      <dd className="flex items-center gap-2 font-mono font-bold text-cyan-300">
-                        <span>{BANK_ACCOUNT_NUMBER}</span>
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyRekening()}
-                          aria-label="Salin nomor rekening"
-                          className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-slate-700 bg-slate-800 text-slate-300 transition hover:border-cyan-400 hover:text-cyan-300 cursor-pointer"
-                        >
-                          {copiedRekening ? (
-                            <Check className="h-3 w-3 text-emerald-400" />
-                          ) : (
-                            <Copy className="h-3 w-3" />
-                          )}
-                        </button>
-                      </dd>
-                    </div>
-                    <div className="flex justify-between gap-3">
-                      <dt className="text-slate-400">Atas Nama</dt>
-                      <dd className="font-semibold text-white">
-                        Panitia SPMB 2026
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
-              )}
-            </section>
-              );
-            })()}
-
-            {/* Right: Method Tabs + Action Area (7 cols) */}
-            <section className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs lg:col-span-7">
-              <div>
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <h2 className="text-base font-bold text-[#1e293b]">
-                      {latestPayment.status_bayar === "lunas"
-                        ? "Pembayaran Selesai"
-                        : isQrisActive
-                          ? "Simulasi Pembayaran QRIS"
-                          : "Unggah Bukti Transfer"}
-                    </h2>
-                    <p className="mt-1 text-xs text-slate-500">
-                      {latestPayment.status_bayar === "lunas"
-                        ? "Tagihan Anda sudah lunas dan siap dicetak sebagai nota resmi."
-                        : isQrisActive
-                          ? "Pindai kode QR di bawah ini atau klik tombol simulasi sebelum waktu 5 menit berakhir."
-                          : `Cantumkan kode invoice ${latestPayment.kode_invoice} pada berita transfer, lalu unggah bukti pembayaran Anda.`}
-                    </p>
-                  </div>
-                  <StatusBadge status={latestPayment.status_bayar} />
-                </div>
-
-                {/* Method Switcher (when pending and no manual receipt uploaded yet) */}
-                {latestPayment.status_bayar === "pending" && (
-                  <div className="mt-4 inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
-                    <button
-                      type="button"
-                      disabled={isSimulating}
-                      onClick={() => void handleSimulasiAction("switch_manual")}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition cursor-pointer ${
-                        !isQrisActive
-                          ? "bg-[#1e293b] text-white shadow-2xs"
-                          : "text-slate-600 hover:text-[#1e293b]"
-                      }`}
-                    >
-                      <ReceiptText className="h-3.5 w-3.5" aria-hidden="true" />
-                      Transfer Manual
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isSimulating || Boolean(latestPayment.bukti_bayar_path)}
-                      title={
-                        latestPayment.bukti_bayar_path
-                          ? "Bukti transfer manual sudah diunggah"
-                          : "Bayar instan dengan simulasi QRIS 5 menit"
-                      }
-                      onClick={() => void handleSimulasiAction("activate_qris")}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
-                        latestPayment.bukti_bayar_path
-                          ? "cursor-not-allowed text-slate-400"
-                          : isQrisActive
-                            ? "cursor-pointer bg-[#1e293b] text-white shadow-2xs"
-                            : "cursor-pointer text-slate-600 hover:text-[#1e293b]"
-                      }`}
-                    >
-                      <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
-                      Simulasi QRIS (5 Menit)
-                    </button>
-                  </div>
-                )}
-
-                {latestPayment.status_bayar === "lunas" ? (
-                  <div className="mt-6 rounded-2xl border border-emerald-200 bg-emerald-50 p-6 text-center">
-                    <CheckCircle2
-                      className="mx-auto h-10 w-10 text-emerald-600"
-                      aria-hidden="true"
-                    />
-                    <h3 className="mt-3 text-base font-bold text-emerald-900">
-                      Pembayaran Telah Dikonfirmasi Lunas
-                    </h3>
-                    <p className="mt-1 text-xs text-emerald-700">
-                      {latestPayment.waktu_bayar
-                        ? `Dikonfirmasi pada ${formatTanggal(latestPayment.waktu_bayar)}.`
-                        : "Pembayaran telah diverifikasi."}{" "}
-                      Silakan cetak nota pembayaran sebagai bukti resmi.
-                    </p>
-
-                    <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={() => setNotaModalOpen(true)}
-                      >
-                        <Printer className="h-4 w-4" aria-hidden="true" />
-                        Lihat &amp; Cetak Nota
-                      </Button>
-
-                      {latestPayment.bukti_bayar_path && (
-                        <a
-                          href={latestPayment.bukti_bayar_path}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-3.5 py-2 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100/60"
-                        >
-                          Lihat bukti transfer
-                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                ) : isQrisActive ? (
-                  <div className="mt-5 space-y-4">
-                    {/* Countdown Banner */}
-                    <div
-                      className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 ${
-                        remainingSeconds <= 60
-                          ? "border-rose-200 bg-rose-50 text-rose-800"
-                          : "border-cyan-200 bg-cyan-50/70 text-[#1e293b]"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 text-xs font-semibold">
-                        <Clock className="h-4 w-4" aria-hidden="true" />
-                        <span>Batas Waktu Pembayaran QRIS</span>
-                      </div>
-                      <span
-                        className={`rounded-lg px-3 py-1 font-mono text-sm font-extrabold ${
-                          remainingSeconds <= 60
-                            ? "bg-rose-600 text-white"
-                            : "bg-[#1e293b] text-cyan-300"
-                        }`}
-                      >
-                        {formatCountdown(remainingSeconds)}
-                      </span>
-                    </div>
-
-                    {/* QRIS Card */}
-                    <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-5 text-center">
-                      <p className="text-[11px] font-extrabold uppercase tracking-widest text-slate-500">
-                        QRIS SPMB 2026 &bull; {latestPayment.kode_invoice}
-                      </p>
-                      <div className="mt-3">
-                        <QrisMatrix
-                          seedText={`${latestPayment.kode_invoice}:${latestPayment.jumlah_bayar}`}
-                        />
-                      </div>
-                      <p className="mt-3 text-sm font-extrabold text-[#1e293b]">
-                        Nominal: {formatRupiah(latestPayment.jumlah_bayar)}
-                      </p>
-                      <p className="mt-0.5 text-xs text-slate-500">
-                        Klik tombol di bawah untuk menyimulasikan pembayaran QRIS
-                        berhasil.
-                      </p>
-
-                      <div className="mt-4 flex justify-center">
-                        <Button
-                          type="button"
-                          size="md"
-                          loading={isSimulating}
-                          disabled={remainingSeconds <= 0}
-                          onClick={() => void handleSimulasiAction("confirm_qris")}
-                        >
-                          <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                          Simulasi Konfirmasi Bayar
-                        </Button>
-                      </div>
-                    </div>
-
-                    {feedback && (
-                      <div
-                        className={`flex items-start gap-2 rounded-xl border px-4 py-3 text-xs ${
-                          feedback.type === "error"
-                            ? "border-rose-200 bg-rose-50 text-rose-700"
-                            : "border-emerald-200 bg-emerald-50 text-emerald-700"
-                        }`}
-                      >
-                        {feedback.type === "error" ? (
-                          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                        ) : (
-                          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                        )}
-                        <span>{feedback.message}</span>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <>
-                    {latestPayment.status_bayar === "gagal" && (
-                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">
-                        <div className="flex items-start gap-2">
-                          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                          <span>
-                            Pembayaran sebelumnya ditandai gagal / kedaluwarsa.
-                            Anda dapat membuat tagihan baru atau mengunggah ulang
-                            bukti transfer.
-                          </span>
-                        </div>
-                        <Button
-                          type="button"
-                          size="sm"
-                          loading={isCreating}
-                          onClick={handleCreateInvoice}
-                        >
-                          Buat Tagihan Baru
-                        </Button>
-                      </div>
-                    )}
-
-                    {/* Dashed Dropzone */}
-                    <div
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        setDragActive(true);
-                      }}
-                      onDragLeave={() => setDragActive(false)}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        setDragActive(false);
-                        const file = e.dataTransfer.files?.[0];
-                        if (file) void handleUploadBukti(file);
-                      }}
-                      onClick={() => fileInputRef.current?.click()}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          fileInputRef.current?.click();
-                        }
-                      }}
-                      className={`mt-5 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-5 py-10 text-center transition ${
-                        dragActive
-                          ? "border-cyan-500 bg-cyan-50/70"
-                          : "border-slate-300 bg-slate-50/70 hover:border-cyan-400 hover:bg-cyan-50/30"
-                      }`}
-                    >
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept=".jpg,.jpeg,.png,.pdf"
-                        className="hidden"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) void handleUploadBukti(file);
-                        }}
-                      />
-                      <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-cyan-600 shadow-2xs">
-                        <UploadCloud className="h-5 w-5" aria-hidden="true" />
-                      </div>
-                      <p className="mt-3 text-sm font-semibold text-slate-700">
-                        {latestPayment.bukti_bayar_path
-                          ? "Klik atau seret file untuk mengganti bukti transfer"
-                          : "Klik atau seret bukti transfer ke area ini"}
-                      </p>
-                      <p className="mt-1 text-xs text-slate-400">
-                        Format JPG, PNG, atau PDF &bull; Maksimum 2MB
-                      </p>
-                    </div>
-
-                    {feedback && (
-                      <div
-                        className={`mt-4 flex items-start gap-2 rounded-xl border px-4 py-3 text-xs ${
-                          feedback.type === "error"
-                            ? "border-rose-200 bg-rose-50 text-rose-700"
-                            : "border-emerald-200 bg-emerald-50 text-emerald-700"
-                        }`}
-                      >
-                        {feedback.type === "error" ? (
-                          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                        ) : (
-                          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                        )}
-                        <span>{feedback.message}</span>
-                      </div>
-                    )}
-
-                    {latestPayment.bukti_bayar_path && (
-                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-800">
-                        <span>
-                          Bukti transfer sudah diterima. Status tetap{" "}
-                          <strong>Menunggu Konfirmasi</strong> sampai diperiksa
-                          admin.
-                        </span>
-                        <a
-                          href={latestPayment.bukti_bayar_path}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 font-semibold text-cyan-700 hover:underline"
-                        >
-                          Lihat bukti
-                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                        </a>
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-
-              <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-                <Link
-                  href="/daftar/status"
-                  className="text-xs font-semibold text-cyan-700 hover:underline"
-                >
-                  Pantau Status Pendaftaran &rarr;
-                </Link>
-
-                {latestPayment.status_bayar === "lunas" ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => window.print()}
-                  >
-                    <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                    Cetak Nota
-                  </Button>
-                ) : !isQrisActive ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    loading={isUploading}
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    {latestPayment.bukti_bayar_path
-                      ? "Unggah Ulang Bukti"
-                      : "Pilih & Unggah Bukti"}
-                  </Button>
-                ) : null}
-              </div>
-            </section>
+      <div className="grid gap-6 lg:grid-cols-12">
+        {/* Ringkasan Checkout */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-7">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+            <div>
+              <span className="font-mono text-xs font-bold text-cyan-700">
+                {pendaftaran.no_pendaftaran}
+              </span>
+              <h2 className="mt-0.5 text-lg font-bold text-[#1e293b]">
+                Ringkasan Checkout Pendaftaran
+              </h2>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge status={pendaftaran.status_verifikasi} />
+              <StatusBadge status={pendaftaran.status_pembayaran} />
+            </div>
           </div>
-        )}
 
-        {/* Riwayat Tagihan */}
-        {activePendaftaran.pembayaran.length > 0 && (
-          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
-            <h2 className="mb-4 text-base font-bold text-[#1e293b]">
-              Riwayat Pembayaran
-            </h2>
-            <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-              {activePendaftaran.pembayaran.map((pay) => (
+          {/* Data Pendaftar & Jurusan */}
+          <dl className="mt-4 space-y-2.5 text-sm">
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-slate-500">Nama Calon Murid</dt>
+              <dd className="font-semibold text-[#1e293b]">
+                {pendaftaran.user.nama}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-slate-500">Asal Sekolah</dt>
+              <dd className="font-medium text-slate-700">
+                {pendaftaran.user.asal_sekolah || "-"}
+              </dd>
+            </div>
+          </dl>
+
+          <div className="mt-5">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Kompetensi Keahlian Dipilih ({jurusanCount} Jurusan)
+            </h3>
+            <div className="mt-2.5 space-y-2">
+              {pendaftaran.detail_pendaftaran.map((detail) => (
                 <div
-                  key={pay.id}
-                  className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5 text-sm"
+                  key={detail.id}
+                  className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm"
                 >
                   <div>
-                    <p className="font-mono text-xs font-bold text-[#1e293b]">
-                      {pay.kode_invoice}
-                    </p>
-                    <p className="mt-0.5 text-xs text-slate-500">
-                      {formatRupiah(pay.jumlah_bayar)} &bull; Metode{" "}
-                      <span className="uppercase">{pay.metode_pembayaran}</span>{" "}
-                      &bull; Dibuat {formatTanggal(pay.created_at)}
-                    </p>
+                    <span className="mr-2 rounded bg-[#1e293b] px-2 py-0.5 font-mono text-[11px] font-semibold text-cyan-300">
+                      Pilihan {detail.pilihan_ke}
+                    </span>
+                    <span className="font-semibold text-[#1e293b]">
+                      {detail.jurusan.nama_jurusan}
+                    </span>
                   </div>
-
-                  <div className="flex items-center gap-3">
-                    {pay.status_bayar === "lunas" && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => setNotaModalOpen(true)}
-                      >
-                        <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                        Nota
-                      </Button>
-                    )}
-                    {pay.bukti_bayar_path && (
-                      <a
-                        href={pay.bukti_bayar_path}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-700 hover:underline"
-                      >
-                        Bukti
-                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                      </a>
-                    )}
-                    <StatusBadge status={pay.status_bayar} />
-                  </div>
+                  <span className="font-semibold text-slate-700">
+                    {formatRupiah(BIAYA_PER_JURUSAN)}
+                  </span>
                 </div>
               ))}
             </div>
-          </section>
-        )}
+          </div>
 
-        {/* Preview Modal Nota */}
-        {lunasPaymentForNota && (
-          <ModalDialog
-            open={notaModalOpen}
-            onClose={() => setNotaModalOpen(false)}
-            title="Nota Pembayaran Resmi"
-            subtitle="Anda dapat langsung mencetak atau menyimpannya sebagai PDF."
-          >
-            <div className="space-y-4">
-              <NotaPembayaranCard
-                pendaftaran={activePendaftaran}
-                payment={lunasPaymentForNota}
-                applicantInfo={applicantInfo}
-              />
-              <div className="flex justify-end gap-2.5">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => setNotaModalOpen(false)}
+          {/* Ringkasan Berkas */}
+          <div className="mt-5">
+            <div className="flex items-center justify-between">
+              <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">
+                <FileCheck2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Status Berkas ({pendaftaran.berkas_pendaftaran.length} diunggah /{" "}
+                {requiredCount} wajib)
+              </h3>
+              <Link
+                href="/daftar/berkas"
+                className="text-xs font-semibold text-cyan-700 hover:underline"
+              >
+                Kelola Berkas
+              </Link>
+            </div>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              {pendaftaran.berkas_pendaftaran.map((b) => (
+                <div
+                  key={b.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs"
                 >
-                  Tutup
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => window.print()}
+                  <span className="truncate font-medium text-slate-700">
+                    {b.persyaratan.nama}
+                  </span>
+                  <StatusBadge status={b.status_validasi} />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Total Biaya */}
+          <div className="mt-6 rounded-2xl bg-[#1e293b] p-5 text-white">
+            <div className="flex items-center justify-between text-xs text-slate-300">
+              <span>
+                Biaya Pendaftaran ({jurusanCount} jurusan ×{" "}
+                {formatRupiah(BIAYA_PER_JURUSAN)})
+              </span>
+              <span>Administrasi Rp 0</span>
+            </div>
+            <div className="mt-2 flex items-baseline justify-between border-t border-white/10 pt-3">
+              <span className="text-sm font-semibold">Total Pembayaran</span>
+              <span className="text-2xl font-extrabold text-cyan-300">
+                {formatRupiah(pendaftaran.total_bayar)}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        {/* Panel Simulasi E-Payment */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-5">
+          {isPaid ? (
+            <div className="space-y-5 text-center">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                <CheckCircle2 className="h-8 w-8" aria-hidden="true" />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-[#1e293b]">
+                  Pembayaran Berhasil (Sukses)
+                </h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Lunas pada{" "}
+                  {pendaftaran.waktu_bayar
+                    ? formatTanggal(pendaftaran.waktu_bayar)
+                    : "-"}{" "}
+                  via{" "}
+                  <span className="font-semibold uppercase">
+                    {pendaftaran.metode_bayar || "QRIS"}
+                  </span>
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-left text-xs text-emerald-900">
+                <p className="font-bold">Kartu Peserta Sudah Terbit</p>
+                <p className="mt-1 text-emerald-800">
+                  Silakan buka halaman Status &amp; Kartu Peserta untuk melihat
+                  atau mencetak kartu peserta SPMB Anda.
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-2.5">
+                <Link
+                  href="/daftar/status"
+                  className="btn-primary inline-flex w-full items-center justify-center gap-2 px-4 py-3 text-sm font-semibold"
                 >
                   <Printer className="h-4 w-4" aria-hidden="true" />
-                  Print / Simpan PDF
-                </Button>
+                  Lihat &amp; Cetak Kartu Peserta
+                </Link>
               </div>
             </div>
-          </ModalDialog>
-        )}
-      </div>
+          ) : (
+            <div className="space-y-5">
+              <div>
+                <h2 className="flex items-center gap-2 text-lg font-bold text-[#1e293b]">
+                  <CreditCard
+                    className="h-5 w-5 text-cyan-700"
+                    aria-hidden="true"
+                  />
+                  Simulasi E-Payment
+                </h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Pilih metode pembayaran lalu selesaikan konfirmasi dalam{" "}
+                  <span className="font-semibold text-slate-700">10 menit</span>.
+                </p>
+              </div>
 
-      {/* Dedicated Print-Only Receipt View */}
-      {lunasPaymentForNota && (
-        <div className="hidden print:block print:p-6">
-          <NotaPembayaranCard
-            pendaftaran={activePendaftaran}
-            payment={lunasPaymentForNota}
-            applicantInfo={applicantInfo}
-          />
-        </div>
-      )}
-    </>
+              {/* Pilih Metode */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={!isVerified || isSessionActive}
+                  onClick={() => setSelectedMethod("qris")}
+                  className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-semibold transition ${
+                    selectedMethod === "qris"
+                      ? "border-cyan-500 bg-cyan-50 text-cyan-900"
+                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  } disabled:opacity-60`}
+                >
+                  <QrCode className="h-4 w-4" aria-hidden="true" />
+                  QRIS Instan
+                </button>
+                <button
+                  type="button"
+                  disabled={!isVerified || isSessionActive}
+                  onClick={() => setSelectedMethod("va")}
+                  className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-semibold transition ${
+                    selectedMethod === "va"
+                      ? "border-cyan-500 bg-cyan-50 text-cyan-900"
+                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  } disabled:opacity-60`}
+                >
+                  <Building2 className="h-4 w-4" aria-hidden="true" />
+                  Virtual Account
+                </button>
+              </div>
+
+              {/* Jika Sesi Pembayaran Aktif -> Countdown + QRIS/VA + Konfirmasi */}
+              {isSessionActive ? (
+                <div className="space-y-4 rounded-2xl border border-cyan-200 bg-cyan-50/50 p-4">
+                  <div className="flex items-center justify-between rounded-xl bg-white px-3.5 py-2.5 border border-cyan-200">
+                    <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                      <Clock className="h-4 w-4 text-cyan-700" aria-hidden="true" />
+                      Batas Waktu Pembayaran
+                    </span>
+                    <span
+                      className={`font-mono text-base font-extrabold ${
+                        remainingMs < 60_000
+                          ? "text-rose-600"
+                          : "text-[#1e293b]"
+                      }`}
+                    >
+                      {formatCountdown(remainingMs)}
+                    </span>
+                  </div>
+
+                  {selectedMethod === "qris" ? (
+                    <div className="space-y-2 text-center">
+                      <QrisMatrix
+                        seedText={`${pendaftaran.no_pendaftaran}-${pendaftaran.total_bayar}`}
+                      />
+                      <p className="text-[11px] text-slate-500">
+                        Scan QRIS SPMB SMK Tunas Media sebesar{" "}
+                        <span className="font-bold text-[#1e293b]">
+                          {formatRupiah(pendaftaran.total_bayar)}
+                        </span>
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-slate-200 bg-white p-4">
+                      <p className="text-xs text-slate-500">
+                        Nomor Virtual Account Bank Mandiri / BRI
+                      </p>
+                      <div className="mt-1.5 flex items-center justify-between gap-2">
+                        <span className="font-mono text-lg font-extrabold tracking-wider text-[#1e293b]">
+                          {vaNumber}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(vaNumber);
+                            setCopiedVa(true);
+                            setTimeout(() => setCopiedVa(false), 1800);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          {copiedVa ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-emerald-600" />
+                              Disalin
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" />
+                              Salin
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex flex-col gap-2">
+                    <Button
+                      type="button"
+                      variant="primary"
+                      loading={loadingAction === "confirm"}
+                      onClick={() => callPaymentAction("confirm")}
+                      className="w-full gap-2"
+                    >
+                      <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                      Konfirmasi Pembayaran (Sukses)
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {isFailed && (
+                    <div className="rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800">
+                      Sesi pembayaran sebelumnya melewati batas 10 menit (
+                      <span className="font-bold">Gagal</span>). Anda dapat
+                      memulai sesi pembayaran baru.
+                    </div>
+                  )}
+
+                  <Button
+                    type="button"
+                    variant="primary"
+                    disabled={!isVerified}
+                    loading={loadingAction === "start"}
+                    onClick={() => callPaymentAction("start")}
+                    className="w-full gap-2"
+                  >
+                    {isFailed ? (
+                      <>
+                        <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                        Coba Bayar Ulang ({formatRupiah(pendaftaran.total_bayar)})
+                      </>
+                    ) : (
+                      <>
+                        <CreditCard className="h-4 w-4" aria-hidden="true" />
+                        Bayar Sekarang ({formatRupiah(pendaftaran.total_bayar)})
+                      </>
+                    )}
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
   );
 }

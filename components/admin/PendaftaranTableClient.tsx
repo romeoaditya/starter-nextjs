@@ -1,212 +1,186 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { ArrowRight, RotateCcw, Search } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowRight, Filter, Search, Users } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { formatTanggal } from "@/lib/spmb";
+import { formatRupiah, formatTanggal } from "@/lib/spmb";
 
 export interface PendaftaranAdminRow {
   id: number;
   no_pendaftaran: string;
-  nama_lengkap: string;
+  nama: string;
   email: string;
-  jalur_nama: string;
-  prodi_nama: string;
-  status_pendaftaran: string;
-  status_kelulusan: string;
+  asal_sekolah: string;
+  jurusan_summary: string;
+  total_bayar: number;
+  status_verifikasi: string;
+  status_pembayaran: string;
   tanggal_daftar: string;
 }
 
-interface FilterOption {
-  id: number;
-  nama_jalur: string;
-}
-
-const STATUS_OPTIONS = [
-  { value: "", label: "Semua Status" },
-  { value: "draft", label: "Draft" },
-  { value: "menunggu_pembayaran", label: "Menunggu Pembayaran" },
-  { value: "menunggu_verifikasi", label: "Menunggu Verifikasi" },
-  { value: "terverifikasi", label: "Terverifikasi" },
-  { value: "ditolak", label: "Ditolak" },
-  { value: "selesai_seleksi", label: "Selesai Seleksi" },
-];
-
 export function PendaftaranTableClient({
   rows,
-  jalurOptions,
-  initialQuery,
-  initialStatus,
-  initialJalur,
+  jurusanOptions,
+  initialFilters,
 }: {
   rows: PendaftaranAdminRow[];
-  jalurOptions: FilterOption[];
-  initialQuery: string;
-  initialStatus: string;
-  initialJalur: string;
+  jurusanOptions: { id: number; nama_jurusan: string }[];
+  initialFilters: { q: string; status: string; jurusan: string };
 }) {
   const router = useRouter();
-  const [query, setQuery] = useState(initialQuery);
-  const [status, setStatus] = useState(initialStatus);
-  const [jalur, setJalur] = useState(initialJalur);
+  const [q, setQ] = useState(initialFilters.q);
+  const [status, setStatus] = useState(initialFilters.status);
+  const [jurusan, setJurusan] = useState(initialFilters.jurusan);
 
-  function applyFilters(nextQ: string, nextStatus: string, nextJalur: string) {
+  function applyFilter(e: FormEvent) {
+    e.preventDefault();
     const params = new URLSearchParams();
-    if (nextQ.trim()) params.set("q", nextQ.trim());
-    if (nextStatus) params.set("status", nextStatus);
-    if (nextJalur) params.set("jalur", nextJalur);
+    if (q.trim()) params.set("q", q.trim());
+    if (status) params.set("status", status);
+    if (jurusan) params.set("jurusan", jurusan);
     const qs = params.toString();
     router.push(qs ? `/admin/pendaftaran?${qs}` : "/admin/pendaftaran");
   }
 
-  function handleSearchSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    applyFilters(query, status, jalur);
-  }
-
-  function handleReset() {
-    setQuery("");
+  function resetFilter() {
+    setQ("");
     setStatus("");
-    setJalur("");
+    setJurusan("");
     router.push("/admin/pendaftaran");
   }
 
   return (
     <div className="space-y-5">
-      {/* Filter Bar */}
       <form
-        onSubmit={handleSearchSubmit}
+        onSubmit={applyFilter}
         className="flex flex-wrap items-center gap-3"
       >
+        <div className="relative min-w-60 flex-1">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400"
+            aria-hidden="true"
+          />
+          <input
+            type="text"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Cari no. pendaftaran, nama, atau email..."
+            className="w-full rounded-xl border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm text-slate-700 focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/20"
+          />
+        </div>
+
         <select
           value={status}
-          onChange={(e) => {
-            setStatus(e.target.value);
-            applyFilters(query, e.target.value, jalur);
-          }}
+          onChange={(e) => setStatus(e.target.value)}
           className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-700 focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/20"
         >
-          {STATUS_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
+          <option value="">Semua Status Verifikasi</option>
+          <option value="Menunggu">Menunggu</option>
+          <option value="Terverifikasi">Terverifikasi</option>
+          <option value="Ditolak">Ditolak</option>
         </select>
 
         <select
-          value={jalur}
-          onChange={(e) => {
-            setJalur(e.target.value);
-            applyFilters(query, status, e.target.value);
-          }}
+          value={jurusan}
+          onChange={(e) => setJurusan(e.target.value)}
           className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-700 focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/20"
         >
-          <option value="">Semua Jalur</option>
-          {jalurOptions.map((j) => (
-            <option key={j.id} value={String(j.id)}>
-              {j.nama_jalur}
+          <option value="">Semua Jurusan</option>
+          {jurusanOptions.map((opt) => (
+            <option key={opt.id} value={opt.id}>
+              {opt.nama_jurusan}
             </option>
           ))}
         </select>
 
-        <Button type="submit" size="sm">
-          Terapkan
+        <Button type="submit" variant="primary" size="sm" className="gap-1.5">
+          <Filter className="h-3.5 w-3.5" aria-hidden="true" />
+          Filter
         </Button>
-
-        {(query || status || jalur) && (
-          <Button
+        {(q || status || jurusan) && (
+          <button
             type="button"
-            size="sm"
-            variant="secondary"
-            onClick={handleReset}
+            onClick={resetFilter}
+            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
           >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
             Reset
-          </Button>
+          </button>
         )}
       </form>
 
-      {/* Table */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-bold uppercase tracking-wider text-slate-500">
-              <tr>
-                <th className="px-5 py-3.5">No. Pendaftaran</th>
-                <th className="px-5 py-3.5">Pendaftar</th>
-                <th className="px-5 py-3.5">Jalur &amp; Prodi</th>
-                <th className="px-5 py-3.5">Tanggal</th>
-                <th className="px-5 py-3.5">Status</th>
-                <th className="px-5 py-3.5">Kelulusan</th>
-                <th className="px-5 py-3.5 text-right">Detail</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {rows.length === 0 ? (
+      {rows.length === 0 ? (
+        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center shadow-xs">
+          <Users className="mx-auto h-10 w-10 text-slate-400" aria-hidden="true" />
+          <h3 className="mt-3 text-base font-bold text-[#1e293b]">
+            Belum Ada Data Pendaftaran
+          </h3>
+          <p className="mt-1 text-sm text-slate-500">
+            Data pendaftaran yang cocok dengan pencarian Anda tidak ditemukan.
+          </p>
+        </div>
+      ) : (
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+              <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
                 <tr>
-                  <td
-                    colSpan={7}
-                    className="px-5 py-10 text-center text-sm text-slate-500"
-                  >
-                    Tidak ada data pendaftaran yang sesuai filter.
-                  </td>
+                  <th className="px-5 py-3.5">No. Daftar</th>
+                  <th className="px-5 py-3.5">Calon Murid</th>
+                  <th className="px-5 py-3.5">Jurusan</th>
+                  <th className="px-5 py-3.5">Biaya</th>
+                  <th className="px-5 py-3.5">Verifikasi</th>
+                  <th className="px-5 py-3.5">Pembayaran</th>
+                  <th className="px-5 py-3.5 text-right">Detail</th>
                 </tr>
-              ) : (
-                rows.map((row) => (
-                  <tr
-                    key={row.id}
-                    onClick={() => router.push(`/admin/pendaftaran/${row.id}`)}
-                    className="cursor-pointer transition hover:bg-cyan-50/30"
-                  >
-                    <td className="px-5 py-3.5 font-mono text-xs font-bold text-cyan-700">
-                      {row.no_pendaftaran}
-                    </td>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {rows.map((row) => (
+                  <tr key={row.id} className="hover:bg-slate-50/70">
                     <td className="px-5 py-3.5">
-                      <p className="font-semibold text-[#1e293b]">
-                        {row.nama_lengkap}
+                      <span className="font-mono text-xs font-bold text-cyan-700">
+                        {row.no_pendaftaran}
+                      </span>
+                      <p className="mt-0.5 text-[11px] text-slate-400">
+                        {formatTanggal(row.tanggal_daftar)}
                       </p>
-                      <p className="text-xs text-slate-400">{row.email}</p>
                     </td>
                     <td className="px-5 py-3.5">
-                      <p className="font-medium text-slate-700">
-                        {row.prodi_nama}
+                      <p className="font-semibold text-[#1e293b]">{row.nama}</p>
+                      <p className="text-xs text-slate-500">
+                        {row.asal_sekolah}
                       </p>
-                      <p className="text-xs text-slate-400">{row.jalur_nama}</p>
                     </td>
-                    <td className="px-5 py-3.5 text-xs text-slate-500">
-                      {formatTanggal(row.tanggal_daftar)}
+                    <td className="px-5 py-3.5 text-xs font-semibold text-slate-700">
+                      {row.jurusan_summary}
+                    </td>
+                    <td className="px-5 py-3.5 text-xs font-bold text-[#1e293b]">
+                      {formatRupiah(row.total_bayar)}
                     </td>
                     <td className="px-5 py-3.5">
-                      <StatusBadge status={row.status_pendaftaran} />
+                      <StatusBadge status={row.status_verifikasi} />
                     </td>
                     <td className="px-5 py-3.5">
-                      <StatusBadge status={row.status_kelulusan} />
+                      <StatusBadge status={row.status_pembayaran} />
                     </td>
-                    <td
-                      className="px-5 py-3.5 text-right"
-                      onClick={(e) => e.stopPropagation()}
-                    >
+                    <td className="px-5 py-3.5 text-right">
                       <Link
                         href={`/admin/pendaftaran/${row.id}`}
-                        className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-cyan-400 hover:text-cyan-700"
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#1e293b] hover:border-cyan-400 hover:bg-cyan-50"
                       >
-                        Buka
-                        <ArrowRight
-                          className="h-3.5 w-3.5"
-                          aria-hidden="true"
-                        />
+                        Detail
+                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                       </Link>
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

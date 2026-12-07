@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
@@ -9,386 +9,666 @@ import {
   CheckCircle2,
   ExternalLink,
   FileText,
+  Image as ImageIcon,
+  Send,
   UploadCloud,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import {
-  REQUIRED_BERKAS,
-  formatTanggal,
-  normalizeJenisBerkas,
-  type RequiredBerkasItem,
-} from "@/lib/spmb";
+import { formatTanggal } from "@/lib/spmb";
 
-interface BerkasRow {
+function isAcceptedExtension(fileName: string, allowedFormat: string): boolean {
+  const parts = fileName.toLowerCase().split(".");
+  if (parts.length < 2) return false;
+  const ext = parts[parts.length - 1];
+  const normalizedExt = ext === "jpeg" ? "jpg" : ext;
+  const allowed = allowedFormat
+    .split(/[,/\s]+/)
+    .map((f) => f.trim().toLowerCase().replace(/^\./, ""))
+    .filter(Boolean)
+    .map((f) => (f === "jpeg" ? "jpg" : f));
+  return allowed.includes(normalizedExt) || allowed.includes(ext);
+}
+
+function getFileDisplayName(filePath: string): string {
+  const segments = filePath.split("/");
+  return segments[segments.length - 1] || filePath;
+}
+
+export interface PersyaratanItem {
   id: number;
-  pendaftaran_id: number;
-  jenis_berkas: string;
+  kode: string;
+  nama: string;
+  wajib: boolean;
+  format: string;
+  ukuran_maks_mb: number;
+  keterangan: string | null;
+}
+
+export interface UploadedBerkasItem {
+  id: number;
+  persyaratan_id: number;
   file_path: string;
   status_validasi: string;
-  keterangan_tolak: string | null;
+  catatan: string | null;
   uploaded_at: string;
 }
 
-interface PendaftaranOption {
+export interface PendaftaranBerkasData {
   id: number;
   no_pendaftaran: string;
-  status_pendaftaran: string;
-  jalur_seleksi: {
-    nama_jalur: string;
-  };
-  program_studi: {
-    jenjang: string;
-    nama_prodi: string;
-  };
-  berkas_pendaftar: BerkasRow[];
+  status_verifikasi: string;
+  status_pembayaran: string;
+  total_bayar: number;
+  catatan_admin: string | null;
+  detail_pendaftaran: {
+    id: number;
+    pilihan_ke: number;
+    jurusan: {
+      id: number;
+      kode_jurusan: string;
+      nama_jurusan: string;
+    };
+  }[];
+  berkas_pendaftaran: UploadedBerkasItem[];
 }
 
-const MAX_BYTES = 2 * 1024 * 1024;
-const ALLOWED_TYPES = ["image/jpeg", "image/png", "application/pdf"];
+interface PendingLocalFile {
+  file: File;
+  previewUrl: string | null;
+  isImage: boolean;
+}
+
+function isImagePath(pathOrName: string): boolean {
+  const lower = pathOrName.toLowerCase();
+  return (
+    lower.endsWith(".jpg") ||
+    lower.endsWith(".jpeg") ||
+    lower.endsWith(".png") ||
+    lower.endsWith(".webp")
+  );
+}
 
 export function UploadBerkasClient({
-  pendaftaranList,
+  initialPersyaratan,
+  initialPendaftaran,
 }: {
-  pendaftaranList: PendaftaranOption[];
+  initialPersyaratan: PersyaratanItem[];
+  initialPendaftaran: PendaftaranBerkasData;
 }) {
   const router = useRouter();
-  const [selectedPendaftaranId, setSelectedPendaftaranId] = useState<number>(
-    pendaftaranList[0]?.id ?? 0
-  );
-  const [uploadingKey, setUploadingKey] = useState<string | null>(null);
-  const [dragActiveKey, setDragActiveKey] = useState<string | null>(null);
-  const [feedbackByKey, setFeedbackByKey] = useState<
-    Record<string, { type: "error" | "success"; message: string }>
+  const [persyaratanList, setPersyaratanList] =
+    useState<PersyaratanItem[]>(initialPersyaratan);
+  const [pendaftaran, setPendaftaran] =
+    useState<PendaftaranBerkasData>(initialPendaftaran);
+
+  const [pendingFiles, setPendingFiles] = useState<
+    Record<number, PendingLocalFile>
   >({});
+  const [fieldErrors, setFieldErrors] = useState<Record<number, string>>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [globalError, setGlobalError] = useState("");
+  const [globalSuccess, setGlobalSuccess] = useState("");
 
-  const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const fileInputRefs = useRef<Record<number, HTMLInputElement | null>>({});
 
-  if (pendaftaranList.length === 0) {
-    return (
-      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-xs">
-        <FileText className="mx-auto h-10 w-10 text-slate-400" aria-hidden="true" />
-        <h2 className="mt-3 text-lg font-bold text-[#1e293b]">
-          Belum Ada Pendaftaran Aktif
-        </h2>
-        <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
-          Pilih jalur seleksi dan program studi terlebih dahulu untuk membuat
-          nomor pendaftaran sebelum mengunggah berkas.
-        </p>
-        <div className="mt-6">
-          <Link
-            href="/daftar/pilih-jalur"
-            className="btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold"
-          >
-            Pilih Jalur &amp; Prodi
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </Link>
-        </div>
-      </div>
-    );
+  // Sinkronisasi daftar persyaratan dinamis dari backend API saat mount
+  useEffect(() => {
+    let active = true;
+    async function refreshFromApi() {
+      try {
+        const res = await fetch("/api/berkas", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!active) return;
+        if (Array.isArray(data.persyaratan)) {
+          setPersyaratanList(data.persyaratan);
+        }
+        if (data.pendaftaran) {
+          setPendaftaran(data.pendaftaran);
+        }
+      } catch {
+        // Abaikan jika gagal sync awal; initial SSR tetap tampil
+      }
+    }
+    refreshFromApi();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Bersihkan object URL saat komponen unmount
+  useEffect(() => {
+    return () => {
+      Object.values(pendingFiles).forEach((item) => {
+        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      });
+    };
+  }, [pendingFiles]);
+
+  const uploadedMap = useMemo(() => {
+    const map = new Map<number, UploadedBerkasItem>();
+    for (const item of pendaftaran.berkas_pendaftaran) {
+      map.set(item.persyaratan_id, item);
+    }
+    return map;
+  }, [pendaftaran.berkas_pendaftaran]);
+
+  const requiredItems = useMemo(
+    () => persyaratanList.filter((item) => item.wajib),
+    [persyaratanList]
+  );
+
+  // Semua persyaratan wajib harus memiliki file (baik sudah diunggah di server ataupun baru dipilih)
+  const allRequiredReady = useMemo(() => {
+    if (requiredItems.length === 0) return true;
+    return requiredItems.every((reqItem) => {
+      const hasPending = Boolean(pendingFiles[reqItem.id]);
+      const existing = uploadedMap.get(reqItem.id);
+      if (hasPending) return true;
+      return Boolean(existing && existing.status_validasi !== "Ditolak");
+    });
+  }, [requiredItems, pendingFiles, uploadedMap]);
+
+  const pendingCount = Object.keys(pendingFiles).length;
+  const completedRequiredCount = requiredItems.filter(
+    (item) => Boolean(pendingFiles[item.id]) || Boolean(uploadedMap.get(item.id))
+  ).length;
+  const validCount = requiredItems.filter(
+    (item) => uploadedMap.get(item.id)?.status_validasi === "Valid"
+  ).length;
+  const progressPct =
+    requiredItems.length > 0
+      ? Math.round((completedRequiredCount / requiredItems.length) * 100)
+      : 100;
+
+  function validateClientFile(
+    item: PersyaratanItem,
+    file: File
+  ): string | null {
+    if (!isAcceptedExtension(file.name, item.format)) {
+      return `Format tidak didukung untuk ${item.nama}. Gunakan ${item.format}.`;
+    }
+    const maxBytes = item.ukuran_maks_mb * 1024 * 1024;
+    if (file.size <= 0 || file.size > maxBytes) {
+      return `Ukuran file melebihi batas maksimal ${item.ukuran_maks_mb} MB.`;
+    }
+    return null;
   }
 
-  const activePendaftaran =
-    pendaftaranList.find((p) => p.id === selectedPendaftaranId) ??
-    pendaftaranList[0];
+  function handleSelectFile(item: PersyaratanItem, file: File | undefined) {
+    if (!file) return;
+    setGlobalError("");
+    setGlobalSuccess("");
 
-  function getLatestBerkas(key: RequiredBerkasItem["key"]): BerkasRow | undefined {
-    return activePendaftaran.berkas_pendaftar.find(
-      (b) => normalizeJenisBerkas(b.jenis_berkas) === key
-    );
-  }
+    const validationError = validateClientFile(item, file);
+    if (validationError) {
+      setFieldErrors((prev) => ({ ...prev, [item.id]: validationError }));
+      return;
+    }
 
-  async function handleFileUpload(item: RequiredBerkasItem, file: File) {
-    setFeedbackByKey((prev) => {
+    setFieldErrors((prev) => {
       const next = { ...prev };
-      delete next[item.key];
+      delete next[item.id];
       return next;
     });
 
-    if (!ALLOWED_TYPES.includes(file.type)) {
-      setFeedbackByKey((prev) => ({
+    const isImage = file.type.startsWith("image/");
+    const previewUrl = isImage ? URL.createObjectURL(file) : null;
+
+    setPendingFiles((prev) => {
+      const previous = prev[item.id];
+      if (previous?.previewUrl) {
+        URL.revokeObjectURL(previous.previewUrl);
+      }
+      return {
         ...prev,
-        [item.key]: {
-          type: "error",
-          message: "Format file hanya diperbolehkan JPG, PNG, atau PDF.",
-        },
-      }));
+        [item.id]: { file, previewUrl, isImage },
+      };
+    });
+  }
+
+  function handleClearPending(persyaratanId: number) {
+    setPendingFiles((prev) => {
+      const current = prev[persyaratanId];
+      if (current?.previewUrl) {
+        URL.revokeObjectURL(current.previewUrl);
+      }
+      const next = { ...prev };
+      delete next[persyaratanId];
+      return next;
+    });
+    if (fileInputRefs.current[persyaratanId]) {
+      fileInputRefs.current[persyaratanId]!.value = "";
+    }
+  }
+
+  async function handleSubmitAll() {
+    if (pendingCount === 0) {
+      if (allRequiredReady) {
+        setGlobalSuccess(
+          "Semua berkas wajib sudah tersimpan dan sedang/telah diverifikasi admin."
+        );
+      }
       return;
     }
 
-    if (file.size > MAX_BYTES) {
-      setFeedbackByKey((prev) => ({
-        ...prev,
-        [item.key]: {
-          type: "error",
-          message: "Ukuran file melebihi batas maksimum 2MB.",
-        },
-      }));
-      return;
-    }
+    setSubmitting(true);
+    setGlobalError("");
+    setGlobalSuccess("");
 
-    setUploadingKey(item.key);
     try {
       const formData = new FormData();
-      formData.append("pendaftaran_id", String(activePendaftaran.id));
-      formData.append("jenis_berkas", item.key);
-      formData.append("file", file);
+      formData.append("pendaftaran_id", String(pendaftaran.id));
+      for (const [persyaratanId, pending] of Object.entries(pendingFiles)) {
+        formData.append(`file_${persyaratanId}`, pending.file);
+      }
 
       const res = await fetch("/api/berkas", {
         method: "POST",
         body: formData,
       });
-
       const data = await res.json();
+
       if (!res.ok) {
-        setFeedbackByKey((prev) => ({
-          ...prev,
-          [item.key]: {
-            type: "error",
-            message: data?.error || "Gagal mengunggah berkas.",
-          },
-        }));
+        setGlobalError(data?.error || "Gagal mengunggah berkas persyaratan.");
+        setSubmitting(false);
         return;
       }
 
-      setFeedbackByKey((prev) => ({
-        ...prev,
-        [item.key]: {
-          type: "success",
-          message: "Berkas berhasil diunggah dan menunggu validasi.",
-        },
-      }));
+      // Bersihkan pending preview lokal & refresh dari server
+      Object.values(pendingFiles).forEach((item) => {
+        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      });
+      setPendingFiles({});
+      setFieldErrors({});
+
+      const syncRes = await fetch("/api/berkas", { cache: "no-store" });
+      if (syncRes.ok) {
+        const syncData = await syncRes.json();
+        if (Array.isArray(syncData.persyaratan)) {
+          setPersyaratanList(syncData.persyaratan);
+        }
+        if (syncData.pendaftaran) {
+          setPendaftaran(syncData.pendaftaran);
+        }
+      }
+
+      setGlobalSuccess(
+        data?.message ||
+          "Berkas berhasil dikirim ke server dan menunggu verifikasi admin."
+      );
       router.refresh();
     } catch {
-      setFeedbackByKey((prev) => ({
-        ...prev,
-        [item.key]: {
-          type: "error",
-          message: "Terjadi gangguan jaringan saat mengunggah berkas.",
-        },
-      }));
+      setGlobalError("Terjadi kesalahan jaringan saat mengirim berkas.");
     } finally {
-      setUploadingKey(null);
-      const inputEl = fileInputRefs.current[item.key];
-      if (inputEl) inputEl.value = "";
+      setSubmitting(false);
     }
   }
 
-  const uploadedCount = REQUIRED_BERKAS.filter((item) =>
-    Boolean(getLatestBerkas(item.key))
-  ).length;
-  const allBerkasUploaded = uploadedCount >= REQUIRED_BERKAS.length;
+  const allUploadedBeforeSubmit = requiredItems.every((item) => {
+    const uploaded = uploadedMap.get(item.id);
+    return Boolean(uploaded && uploaded.status_validasi !== "Ditolak");
+  });
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
-        <div className="space-y-1">
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Nomor Pendaftaran Aktif
-          </p>
-          {pendaftaranList.length > 1 ? (
-            <select
-              value={activePendaftaran.id}
-              onChange={(e) => setSelectedPendaftaranId(Number(e.target.value))}
-              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-[#1e293b] focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/20"
-            >
-              {pendaftaranList.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.no_pendaftaran} — {p.program_studi.jenjang}{" "}
-                  {p.program_studi.nama_prodi} ({p.jalur_seleksi.nama_jalur})
-                </option>
-              ))}
-            </select>
-          ) : (
-            <p className="text-base font-bold text-[#1e293b]">
-              <span className="font-mono text-cyan-700">
-                {activePendaftaran.no_pendaftaran}
-              </span>{" "}
-              &mdash; {activePendaftaran.program_studi.jenjang}{" "}
-              {activePendaftaran.program_studi.nama_prodi}
+      {/* Header Pendaftaran & Status Verifikasi */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
+        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-xs font-bold tracking-wide text-cyan-700">
+                {pendaftaran.no_pendaftaran}
+              </span>
+              <StatusBadge status={pendaftaran.status_verifikasi} />
+            </div>
+            <h2 className="mt-1.5 text-base font-bold text-[#1e293b]">
+              Jurusan Dipilih:{" "}
+              {pendaftaran.detail_pendaftaran
+                .map((d) => `${d.pilihan_ke}. ${d.jurusan.nama_jurusan}`)
+                .join(" · ")}
+            </h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Unggah berkas sesuai daftar persyaratan di bawah. Tombol{" "}
+              <span className="font-semibold text-slate-700">Kirim Berkas</span>{" "}
+              aktif setelah semua berkas{" "}
+              <span className="font-semibold text-rose-600">Wajib</span> terisi.
             </p>
-          )}
+          </div>
+
+          <div className="min-w-52 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
+              <span>Kelengkapan Wajib</span>
+              <span className="text-[#1e293b]">
+                {completedRequiredCount}/{requiredItems.length}
+              </span>
+            </div>
+            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200">
+              <div
+                className="h-full rounded-full bg-cyan-600 transition-all"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+            <p className="mt-1.5 text-[11px] text-slate-500">
+              {validCount}/{requiredItems.length} berkas wajib disetujui admin
+            </p>
+          </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <span className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700">
-            Kelengkapan: {uploadedCount} / {REQUIRED_BERKAS.length} Berkas
-          </span>
-          <StatusBadge status={activePendaftaran.status_pendaftaran} />
-        </div>
-      </div>
+        {pendaftaran.status_verifikasi === "Terverifikasi" && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+            <div className="flex items-center gap-3">
+              <CheckCircle2
+                className="h-5 w-5 shrink-0 text-emerald-600"
+                aria-hidden="true"
+              />
+              <div>
+                <p className="text-sm font-bold text-emerald-900">
+                  Semua berkas wajib telah Terverifikasi
+                </p>
+                <p className="text-xs text-emerald-800">
+                  Anda dapat melanjutkan ke halaman Checkout &amp; Pembayaran.
+                </p>
+              </div>
+            </div>
+            <Link
+              href="/daftar/pembayaran"
+              className="btn-primary inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold"
+            >
+              Lanjut ke Pembayaran
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          </div>
+        )}
 
-      <div className="grid gap-5 md:grid-cols-2">
-        {REQUIRED_BERKAS.map((item) => {
-          const latest = getLatestBerkas(item.key);
-          const feedback = feedbackByKey[item.key];
-          const isUploading = uploadingKey === item.key;
-          const isDragging = dragActiveKey === item.key;
+        {pendaftaran.status_verifikasi === "Ditolak" && (
+          <div className="mt-4 flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+            <AlertCircle
+              className="mt-0.5 h-5 w-5 shrink-0 text-rose-600"
+              aria-hidden="true"
+            />
+            <div>
+              <p className="font-bold">Ada Berkas yang Ditolak Admin</p>
+              <p className="mt-0.5 text-xs text-rose-700">
+                Silakan baca catatan penolakan pada item berkas di bawah, pilih
+                file pengganti, lalu tekan tombol{" "}
+                <span className="font-semibold">Kirim Berkas</span>.
+              </p>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {globalError && (
+        <div
+          role="alert"
+          className="flex items-center gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+        >
+          <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{globalError}</span>
+        </div>
+      )}
+
+      {globalSuccess && (
+        <div
+          role="status"
+          className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{globalSuccess}</span>
+        </div>
+      )}
+
+      {/* Daftar Persyaratan Dinamis */}
+      <div className="grid gap-4 md:grid-cols-2">
+        {persyaratanList.map((item) => {
+          const uploaded = uploadedMap.get(item.id);
+          const pending = pendingFiles[item.id];
+          const fieldError = fieldErrors[item.id];
+          const isValid = uploaded?.status_validasi === "Valid";
+          const isRejected = uploaded?.status_validasi === "Ditolak";
 
           return (
             <div
-              key={item.key}
-              className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
+              key={item.id}
+              className={`flex flex-col justify-between rounded-2xl border bg-white p-5 shadow-xs transition ${
+                isRejected
+                  ? "border-rose-300"
+                  : isValid
+                    ? "border-emerald-200"
+                    : pending
+                      ? "border-cyan-400"
+                      : "border-slate-200"
+              }`}
             >
               <div>
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start justify-between gap-2">
                   <div>
-                    <h2 className="text-base font-bold text-[#1e293b]">
-                      {item.label}
-                    </h2>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm font-bold text-[#1e293b]">
+                        {item.nama}
+                      </h3>
+                      <StatusBadge status={item.wajib ? "Wajib" : "Opsional"} />
+                    </div>
                     <p className="mt-1 text-xs text-slate-500">
-                      {item.description}
+                      Format:{" "}
+                      <span className="font-semibold text-slate-700">
+                        {item.format}
+                      </span>{" "}
+                      · Maks{" "}
+                      <span className="font-semibold text-slate-700">
+                        {item.ukuran_maks_mb} MB
+                      </span>
                     </p>
                   </div>
-                  {latest ? (
-                    <StatusBadge status={latest.status_validasi} />
-                  ) : (
-                    <span className="rounded-full border border-slate-200 bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-500">
-                      Belum Diunggah
+                  {uploaded ? (
+                    <StatusBadge status={uploaded.status_validasi} />
+                  ) : pending ? (
+                    <span className="inline-flex items-center rounded-full border border-cyan-200 bg-cyan-50 px-2.5 py-0.5 text-[11px] font-semibold text-cyan-800">
+                      Siap Dikirim
                     </span>
-                  )}
+                  ) : null}
                 </div>
 
-                {latest?.status_validasi === "ditolak" &&
-                  latest.keterangan_tolak && (
-                    <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-3 text-xs text-rose-700">
-                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                      <div>
-                        <p className="font-semibold">Alasan Penolakan:</p>
-                        <p className="mt-0.5">{latest.keterangan_tolak}</p>
+                {item.keterangan && (
+                  <p className="mt-2 text-xs leading-relaxed text-slate-500">
+                    {item.keterangan}
+                  </p>
+                )}
+
+                {isRejected && uploaded?.catatan && (
+                  <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
+                    <span className="font-semibold">Catatan Admin: </span>
+                    {uploaded.catatan}
+                  </div>
+                )}
+
+                {/* Preview File Lokal Sebelum Dikirim */}
+                {pending && (
+                  <div className="mt-3 rounded-xl border border-cyan-200 bg-cyan-50/70 p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        {pending.isImage && pending.previewUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element -- Preview blob lokal sebelum diunggah ke server
+                          <img
+                            src={pending.previewUrl}
+                            alt={`Preview ${item.nama}`}
+                            className="h-12 w-12 shrink-0 rounded-lg border border-cyan-200 object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-cyan-200 bg-white text-cyan-700">
+                            <FileText className="h-5 w-5" aria-hidden="true" />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-semibold text-[#1e293b]">
+                            {pending.file.name}
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            {(pending.file.size / 1024 / 1024).toFixed(2)} MB ·
+                            Belum dikirim
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleClearPending(item.id)}
+                        className="rounded-lg p-1 text-slate-400 hover:bg-white hover:text-rose-600"
+                        title="Batalkan pilihan file"
+                      >
+                        <X className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Info File yang Sudah Tersimpan di Server */}
+                {!pending && uploaded && (
+                  <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      {isImagePath(uploaded.file_path) ? (
+                        // eslint-disable-next-line @next/next/no-img-element -- Thumbnail dinamis file persyaratan tersimpan
+                        <img
+                          src={uploaded.file_path}
+                          alt={getFileDisplayName(uploaded.file_path)}
+                          className="h-12 w-12 shrink-0 rounded-lg border border-slate-200 object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600">
+                          <FileText className="h-5 w-5" aria-hidden="true" />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-semibold text-[#1e293b]">
+                          {getFileDisplayName(uploaded.file_path)}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Diunggah {formatTanggal(uploaded.uploaded_at)}
+                        </p>
                       </div>
                     </div>
-                  )}
-
-                {/* Dashed Dropzone */}
-                <div
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setDragActiveKey(item.key);
-                  }}
-                  onDragLeave={() => setDragActiveKey(null)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setDragActiveKey(null);
-                    const file = e.dataTransfer.files?.[0];
-                    if (file) void handleFileUpload(item, file);
-                  }}
-                  onClick={() => fileInputRefs.current[item.key]?.click()}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      fileInputRefs.current[item.key]?.click();
-                    }
-                  }}
-                  className={`mt-4 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-4 py-7 text-center transition ${
-                    isDragging
-                      ? "border-cyan-500 bg-cyan-50/70"
-                      : "border-slate-300 bg-slate-50/70 hover:border-cyan-400 hover:bg-cyan-50/30"
-                  }`}
-                >
-                  <input
-                    ref={(el) => {
-                      fileInputRefs.current[item.key] = el;
-                    }}
-                    type="file"
-                    accept={item.accept}
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) void handleFileUpload(item, file);
-                    }}
-                  />
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-cyan-600 shadow-2xs">
-                    <UploadCloud className="h-5 w-5" aria-hidden="true" />
+                    <a
+                      href={uploaded.file_path}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                    >
+                      Lihat
+                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                    </a>
                   </div>
-                  <p className="mt-3 text-sm font-semibold text-slate-700">
-                    {latest ? "Klik atau seret file untuk unggah ulang" : "Klik atau seret file ke area ini"}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-400">
-                    Maks. 2MB &bull; {item.key === "foto" ? "JPG / PNG" : "JPG / PNG / PDF"}
-                  </p>
-                </div>
+                )}
 
-                {feedback && (
-                  <div
-                    className={`mt-3 flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
-                      feedback.type === "error"
-                        ? "border-rose-200 bg-rose-50 text-rose-700"
-                        : "border-emerald-200 bg-emerald-50 text-emerald-700"
-                    }`}
-                  >
-                    {feedback.type === "error" ? (
-                      <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    ) : (
-                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    )}
-                    <span>{feedback.message}</span>
-                  </div>
+                {fieldError && (
+                  <p className="mt-2 text-xs font-medium text-rose-600">
+                    {fieldError}
+                  </p>
                 )}
               </div>
 
-              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-                {latest ? (
-                  <div className="text-xs text-slate-500">
-                    <a
-                      href={latest.file_path}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 font-semibold text-cyan-700 hover:underline"
-                    >
-                      Lihat file terakhir
-                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                    </a>
-                    <span className="mt-0.5 block text-[11px] text-slate-400">
-                      Diunggah {formatTanggal(latest.uploaded_at)}
-                    </span>
-                  </div>
-                ) : (
-                  <span className="text-xs text-slate-400">
-                    Wajib dilengkapi
-                  </span>
-                )}
-
-                <Button
-                  type="button"
-                  size="sm"
-                  loading={isUploading}
-                  onClick={() => fileInputRefs.current[item.key]?.click()}
+              <div className="mt-4 pt-3 border-t border-slate-100">
+                <input
+                  ref={(el) => {
+                    fileInputRefs.current[item.id] = el;
+                  }}
+                  type="file"
+                  accept={item.format
+                    .split(/[,/\s]+/)
+                    .map((ext) => ext.trim().toLowerCase().replace(/^\./, ""))
+                    .filter(Boolean)
+                    .map((ext) => `.${ext}`)
+                    .join(",")}
+                  disabled={submitting || isValid}
+                  onChange={(e) =>
+                    handleSelectFile(item, e.target.files?.[0])
+                  }
+                  className="hidden"
+                  id={`upload-input-${item.id}`}
+                />
+                <label
+                  htmlFor={isValid || submitting ? undefined : `upload-input-${item.id}`}
+                  className={`flex items-center justify-center gap-2 rounded-xl border border-dashed px-4 py-2.5 text-xs font-semibold transition ${
+                    isValid || submitting
+                      ? "cursor-not-allowed border-slate-200 bg-slate-50 text-slate-400"
+                      : "cursor-pointer border-slate-300 bg-slate-50/70 text-[#1e293b] hover:border-cyan-500 hover:bg-cyan-50/50"
+                  }`}
                 >
-                  {latest ? "Ganti File" : "Pilih & Unggah"}
-                </Button>
+                  {isValid ? (
+                    <>
+                      <CheckCircle2
+                        className="h-4 w-4 text-emerald-600"
+                        aria-hidden="true"
+                      />
+                      Sudah Disetujui Admin
+                    </>
+                  ) : pending ? (
+                    <>
+                      <ImageIcon className="h-4 w-4 text-cyan-700" aria-hidden="true" />
+                      Ganti File Pilihan
+                    </>
+                  ) : uploaded ? (
+                    <>
+                      <UploadCloud className="h-4 w-4 text-cyan-700" aria-hidden="true" />
+                      Unggah Ulang File
+                    </>
+                  ) : (
+                    <>
+                      <UploadCloud className="h-4 w-4 text-cyan-700" aria-hidden="true" />
+                      Pilih File ({item.format})
+                    </>
+                  )}
+                </label>
               </div>
             </div>
           );
         })}
       </div>
 
-      <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
-        <Link
-          href="/daftar/status"
-          className="inline-flex items-center gap-2 rounded-[12px] border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
-        >
-          Lihat Status Pendaftaran
-        </Link>
-        {allBerkasUploaded ? (
+      {/* Action Bar Kirim Berkas */}
+      <div className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:flex-row sm:items-center">
+        <div className="text-xs text-slate-600">
+          {pendingCount > 0 ? (
+            <p>
+              Terdapat{" "}
+              <span className="font-bold text-[#1e293b]">
+                {pendingCount} file baru
+              </span>{" "}
+              yang siap dikirim ke server.
+            </p>
+          ) : allUploadedBeforeSubmit ? (
+            <p className="font-medium text-emerald-700">
+              Seluruh berkas wajib telah terkirim ke server.
+            </p>
+          ) : (
+            <p>
+              Pilih seluruh berkas <span className="font-semibold">Wajib</span>{" "}
+              terlebih dahulu untuk mengaktifkan tombol Kirim.
+            </p>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
           <Link
             href="/daftar/pembayaran"
-            className="btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold"
+            className="inline-flex items-center gap-2 rounded-[12px] border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
           >
-            Lanjut ke Pembayaran
+            Cek Checkout
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
-        ) : (
           <Button
             type="button"
-            disabled
-            title={`Unggah seluruh ${REQUIRED_BERKAS.length} berkas wajib terlebih dahulu`}
+            variant="primary"
+            loading={submitting}
+            disabled={!allRequiredReady || pendingCount === 0}
+            onClick={handleSubmitAll}
+            className="gap-2"
           >
-            Lengkapi {REQUIRED_BERKAS.length} Berkas untuk Pembayaran
+            <Send className="h-4 w-4" aria-hidden="true" />
+            Kirim Berkas
           </Button>
-        )}
+        </div>
       </div>
     </div>
   );

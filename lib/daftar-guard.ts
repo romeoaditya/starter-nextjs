@@ -1,84 +1,93 @@
 import { prisma } from "@/lib/prisma";
-import {
-  REQUIRED_BERKAS,
-  isBiodataComplete,
-  normalizeJenisBerkas,
-  type BiodataFields,
-} from "@/lib/spmb";
 
 export interface ApplicantFlowState {
-  biodataReady: boolean;
   hasPendaftaran: boolean;
-  uploadedBerkasCount: number;
-  allBerkasUploaded: boolean;
-  hasLunasPayment: boolean;
+  pendaftaranId: number | null;
+  noPendaftaran: string | null;
+  jurusanCount: number;
+  requiredCount: number;
+  uploadedRequiredCount: number;
+  allRequiredUploaded: boolean;
+  statusVerifikasi: string;
+  statusPembayaran: string;
+  totalBayar: number;
   nextStepHref: string;
   nextStepLabel: string;
 }
 
 export async function getApplicantFlowState(
-  pendaftar: BiodataFields & { id: number }
+  userId: number
 ): Promise<ApplicantFlowState> {
-  const biodataReady = isBiodataComplete(pendaftar);
-
-  const latestPendaftaran = await prisma.pendaftaran.findFirst({
-    where: { pendaftar_id: pendaftar.id },
-    include: {
-      berkas_pendaftar: {
-        select: { jenis_berkas: true },
+  const [requiredPersyaratan, pendaftaran] = await Promise.all([
+    prisma.persyaratan.findMany({
+      where: { is_aktif: true, wajib: true },
+      select: { id: true },
+    }),
+    prisma.pendaftaran.findFirst({
+      where: { user_id: userId },
+      include: {
+        detail_pendaftaran: { select: { id: true } },
+        berkas_pendaftaran: { select: { persyaratan_id: true } },
       },
-      pembayaran: {
-        select: { status_bayar: true },
-      },
-    },
-    orderBy: { tanggal_daftar: "desc" },
-  });
+      orderBy: { created_at: "desc" },
+    }),
+  ]);
 
-  const hasPendaftaran = Boolean(latestPendaftaran);
-
-  const uploadedKeys = new Set(
-    (latestPendaftaran?.berkas_pendaftar ?? []).map((b) =>
-      normalizeJenisBerkas(b.jenis_berkas)
-    )
+  const hasPendaftaran = Boolean(pendaftaran);
+  const requiredIds = new Set(requiredPersyaratan.map((p) => p.id));
+  const uploadedIds = new Set(
+    (pendaftaran?.berkas_pendaftaran ?? []).map((b) => b.persyaratan_id)
   );
-  const uploadedBerkasCount = REQUIRED_BERKAS.filter((req) =>
-    uploadedKeys.has(req.key)
+  const uploadedRequiredCount = Array.from(requiredIds).filter((id) =>
+    uploadedIds.has(id)
   ).length;
-  const allBerkasUploaded =
-    hasPendaftaran && uploadedBerkasCount >= REQUIRED_BERKAS.length;
+  const allRequiredUploaded =
+    hasPendaftaran &&
+    requiredIds.size > 0 &&
+    uploadedRequiredCount >= requiredIds.size;
 
-  const hasLunasPayment =
-    latestPendaftaran?.pembayaran.some((pay) => pay.status_bayar === "lunas") ??
-    false;
+  const statusVerifikasi = pendaftaran?.status_verifikasi ?? "Menunggu";
+  const statusPembayaran = pendaftaran?.status_pembayaran ?? "Pending";
 
-  let nextStepHref = "/daftar/biodata";
-  let nextStepLabel = "Lengkapi Biodata";
-  if (biodataReady && !hasPendaftaran) {
-    nextStepHref = "/daftar/pilih-jalur";
-    nextStepLabel = "Pilih Jalur & Prodi";
-  } else if (biodataReady && hasPendaftaran && !allBerkasUploaded) {
+  let nextStepHref = "/daftar/jurusan";
+  let nextStepLabel = "Pilih Jurusan (Maks. 2)";
+
+  if (hasPendaftaran && !allRequiredUploaded) {
     nextStepHref = "/daftar/berkas";
     nextStepLabel = "Unggah Berkas";
   } else if (
-    biodataReady &&
     hasPendaftaran &&
-    allBerkasUploaded &&
-    !hasLunasPayment &&
-    (latestPendaftaran?.pembayaran.length ?? 0) === 0
+    allRequiredUploaded &&
+    statusVerifikasi !== "Terverifikasi"
+  ) {
+    nextStepHref = "/daftar/berkas";
+    nextStepLabel =
+      statusVerifikasi === "Ditolak"
+        ? "Perbaiki Berkas Ditolak"
+        : "Menunggu Verifikasi Admin";
+  } else if (
+    hasPendaftaran &&
+    statusVerifikasi === "Terverifikasi" &&
+    statusPembayaran !== "Sukses"
   ) {
     nextStepHref = "/daftar/pembayaran";
-    nextStepLabel = "Lakukan Pembayaran";
-  } else if (biodataReady && hasPendaftaran && allBerkasUploaded) {
+    nextStepLabel = "Lanjut Pembayaran";
+  } else if (hasPendaftaran && statusPembayaran === "Sukses") {
     nextStepHref = "/daftar/status";
-    nextStepLabel = "Lihat Status";
+    nextStepLabel = "Lihat Kartu Peserta";
   }
 
   return {
-    biodataReady,
     hasPendaftaran,
-    uploadedBerkasCount,
-    allBerkasUploaded,
-    hasLunasPayment,
+    pendaftaranId: pendaftaran?.id ?? null,
+    noPendaftaran: pendaftaran?.no_pendaftaran ?? null,
+    jurusanCount: pendaftaran?.detail_pendaftaran.length ?? 0,
+    requiredCount: requiredIds.size,
+    uploadedRequiredCount,
+    allRequiredUploaded,
+    statusVerifikasi,
+    statusPembayaran,
+    totalBayar: pendaftaran?.total_bayar ?? 0,
     nextStepHref,
     nextStepLabel,
   };

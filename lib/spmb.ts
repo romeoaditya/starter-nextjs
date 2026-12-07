@@ -1,229 +1,86 @@
-export interface RequiredBerkasItem {
-  key: "foto" | "kartu_keluarga" | "ijazah_skl" | "akta_lahir";
-  label: string;
-  description: string;
-  accept: string;
+export const BIAYA_PER_JURUSAN = 50000;
+export const MAX_JURUSAN_PILIHAN = 2;
+export const PAYMENT_TIMEOUT_MS = 10 * 60 * 1000; // 10 menit sesuai rubrik
+
+export function hitungTotalBayar(jumlahJurusan: number): number {
+  return Math.max(0, jumlahJurusan) * BIAYA_PER_JURUSAN;
 }
 
-export const REQUIRED_BERKAS: RequiredBerkasItem[] = [
-  {
-    key: "foto",
-    label: "Pas Foto Terbaru",
-    description: "Pas foto formal ukuran 3x4 / 4x6 (JPG atau PNG, maks. 2MB)",
-    accept: ".jpg,.jpeg,.png",
-  },
-  {
-    key: "kartu_keluarga",
-    label: "Kartu Keluarga (KK)",
-    description: "Scan atau foto KK asli yang terbaca jelas (JPG, PNG, atau PDF, maks. 2MB)",
-    accept: ".jpg,.jpeg,.png,.pdf",
-  },
-  {
-    key: "ijazah_skl",
-    label: "Ijazah / SKL",
-    description: "Ijazah terakhir atau Surat Keterangan Lulus (JPG, PNG, atau PDF, maks. 2MB)",
-    accept: ".jpg,.jpeg,.png,.pdf",
-  },
-  {
-    key: "akta_lahir",
-    label: "Akta Kelahiran",
-    description: "Scan atau foto Akta Kelahiran resmi (JPG, PNG, atau PDF, maks. 2MB)",
-    accept: ".jpg,.jpeg,.png,.pdf",
-  },
-];
+/**
+ * Simulasi Generative AI Peringkas Profil (Tahap 6):
+ * Meringkas deskripsi jurusan yang panjang menggunakan JavaScript
+ * dengan mengekstrak kalimat kunci utama secara ringkas.
+ */
+export function ringkasDeskripsiJS(
+  deskripsi: string,
+  maxChars = 165
+): string {
+  const clean = deskripsi.replace(/\s+/g, " ").trim();
+  if (clean.length <= maxChars) {
+    return clean;
+  }
 
-const BERKAS_ALIAS_MAP: Record<string, RequiredBerkasItem["key"]> = {
-  foto: "foto",
-  kartu_keluarga: "kartu_keluarga",
-  ijazah_skl: "ijazah_skl",
-  "ijazah/skl": "ijazah_skl",
-  akta_lahir: "akta_lahir",
-};
+  const sentences = clean
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
 
-export function normalizeJenisBerkas(
-  raw: string
-): RequiredBerkasItem["key"] | null {
-  const key = raw.trim().toLowerCase();
-  return BERKAS_ALIAS_MAP[key] ?? null;
+  if (sentences.length > 0 && sentences[0].length <= maxChars) {
+    return sentences[0];
+  }
+
+  const truncated = clean.slice(0, maxChars);
+  const lastSpace = truncated.lastIndexOf(" ");
+  return `${lastSpace > 40 ? truncated.slice(0, lastSpace) : truncated}...`;
 }
 
-export function getJenisBerkasLabel(jenis: string): string {
-  const normalized = normalizeJenisBerkas(jenis);
-  const found = REQUIRED_BERKAS.find((item) => item.key === normalized);
-  return found?.label ?? jenis;
+export interface JurusanKeywordCandidate {
+  id: number;
+  kode_jurusan: string;
+  nama_jurusan: string;
+  deskripsi: string;
+  kata_kunci: string;
+  foto_url: string;
+  kuota: number;
 }
 
-export interface BiodataFields {
-  nik: string | null;
-  nisn: string | null;
-  nama_lengkap: string | null;
-  jenis_kelamin: string | null;
-  tempat_lahir: string | null;
-  tanggal_lahir: Date | string | null;
-  agama: string | null;
-  no_hp: string | null;
-  alamat: string | null;
-  asal_sekolah: string | null;
-  jurusan_sekolah: string | null;
-  tahun_lulus: number | null;
-  nama_ayah: string | null;
-  nama_ibu: string | null;
-  pekerjaan_ortu: string | null;
+export interface RecommendedJurusanItem extends JurusanKeywordCandidate {
+  matchedKeywords: string[];
+  score: number;
 }
 
-export function isBiodataComplete(pendaftar: BiodataFields | null | undefined): boolean {
-  if (!pendaftar) return false;
-  return Boolean(
-    pendaftar.nik &&
-      pendaftar.nisn &&
-      pendaftar.nama_lengkap &&
-      pendaftar.jenis_kelamin &&
-      pendaftar.tempat_lahir &&
-      pendaftar.tanggal_lahir &&
-      pendaftar.agama &&
-      pendaftar.no_hp &&
-      pendaftar.alamat &&
-      pendaftar.asal_sekolah &&
-      pendaftar.jurusan_sekolah &&
-      pendaftar.tahun_lulus &&
-      pendaftar.nama_ayah &&
-      pendaftar.nama_ibu &&
-      pendaftar.pekerjaan_ortu
+/**
+ * Simulasi AI Rekomendasi Jurusan (Tahap 6):
+ * Merekomendasikan N jurusan lain berdasarkan kesamaan kata kunci minat.
+ */
+export function rekomendasiJurusanByKeywords(
+  target: { id: number; kata_kunci: string },
+  candidates: JurusanKeywordCandidate[],
+  limit = 2
+): RecommendedJurusanItem[] {
+  const targetKeywords = new Set(
+    target.kata_kunci
+      .split(",")
+      .map((k) => k.trim().toLowerCase())
+      .filter(Boolean)
   );
-}
 
-export interface ValidatedBiodata {
-  nik: string;
-  nisn: string;
-  nama_lengkap: string;
-  jenis_kelamin: string;
-  tempat_lahir: string;
-  tanggal_lahir: Date;
-  agama: string;
-  no_hp: string;
-  alamat: string;
-  asal_sekolah: string;
-  jurusan_sekolah: string;
-  tahun_lulus: number;
-  nama_ayah: string;
-  nama_ibu: string;
-  pekerjaan_ortu: string;
-}
-
-export function validateBiodataInput(input: Record<string, unknown>): {
-  data?: ValidatedBiodata;
-  errors?: Record<string, string>;
-} {
-  const errors: Record<string, string> = {};
-
-  const str = (key: string) =>
-    typeof input[key] === "string" ? input[key].trim() : "";
-
-  const nik = str("nik");
-  const nisn = str("nisn");
-  const nama_lengkap = str("nama_lengkap");
-  const jenis_kelamin = str("jenis_kelamin");
-  const tempat_lahir = str("tempat_lahir");
-  const tanggal_lahir_raw = str("tanggal_lahir");
-  const agama = str("agama");
-  const no_hp = str("no_hp");
-  const alamat = str("alamat");
-  const asal_sekolah = str("asal_sekolah");
-  const jurusan_sekolah = str("jurusan_sekolah");
-  const tahun_lulus_raw = input.tahun_lulus;
-  const nama_ayah = str("nama_ayah");
-  const nama_ibu = str("nama_ibu");
-  const pekerjaan_ortu = str("pekerjaan_ortu");
-
-  if (!/^\d{16}$/.test(nik)) {
-    errors.nik = "NIK harus terdiri dari tepat 16 digit angka.";
-  }
-
-  if (!/^\d{10}$/.test(nisn)) {
-    errors.nisn = "NISN harus terdiri dari tepat 10 digit angka.";
-  }
-
-  if (nama_lengkap.length < 2) {
-    errors.nama_lengkap = "Nama lengkap wajib diisi.";
-  }
-
-  if (!["Laki-laki", "Perempuan"].includes(jenis_kelamin)) {
-    errors.jenis_kelamin = "Pilih jenis kelamin yang valid.";
-  }
-
-  if (!tempat_lahir) {
-    errors.tempat_lahir = "Tempat lahir wajib diisi.";
-  }
-
-  const tanggal_lahir = new Date(tanggal_lahir_raw);
-  if (!tanggal_lahir_raw || Number.isNaN(tanggal_lahir.getTime())) {
-    errors.tanggal_lahir = "Tanggal lahir tidak valid.";
-  }
-
-  if (!agama) {
-    errors.agama = "Agama wajib dipilih.";
-  }
-
-  if (!/^\d{9,15}$/.test(no_hp)) {
-    errors.no_hp = "Nomor HP harus berupa angka (9–15 digit).";
-  }
-
-  if (alamat.length < 5) {
-    errors.alamat = "Alamat lengkap wajib diisi.";
-  }
-
-  if (!asal_sekolah) {
-    errors.asal_sekolah = "Asal sekolah wajib diisi.";
-  }
-
-  if (!jurusan_sekolah) {
-    errors.jurusan_sekolah = "Jurusan sekolah wajib diisi.";
-  }
-
-  const tahun_lulus = Number(tahun_lulus_raw);
-  if (
-    !Number.isInteger(tahun_lulus) ||
-    tahun_lulus < 1990 ||
-    tahun_lulus > 2030
-  ) {
-    errors.tahun_lulus = "Tahun lulus harus berupa angka tahun yang valid (1990–2030).";
-  }
-
-  if (!nama_ayah) {
-    errors.nama_ayah = "Nama ayah wajib diisi.";
-  }
-
-  if (!nama_ibu) {
-    errors.nama_ibu = "Nama ibu wajib diisi.";
-  }
-
-  if (!pekerjaan_ortu) {
-    errors.pekerjaan_ortu = "Pekerjaan orang tua wajib diisi.";
-  }
-
-  if (Object.keys(errors).length > 0) {
-    return { errors };
-  }
-
-  return {
-    data: {
-      nik,
-      nisn,
-      nama_lengkap,
-      jenis_kelamin,
-      tempat_lahir,
-      tanggal_lahir,
-      agama,
-      no_hp,
-      alamat,
-      asal_sekolah,
-      jurusan_sekolah,
-      tahun_lulus,
-      nama_ayah,
-      nama_ibu,
-      pekerjaan_ortu,
-    },
-  };
+  return candidates
+    .filter((item) => item.id !== target.id)
+    .map((item) => {
+      const itemKeywords = item.kata_kunci
+        .split(",")
+        .map((k) => k.trim().toLowerCase())
+        .filter(Boolean);
+      const matched = itemKeywords.filter((kw) => targetKeywords.has(kw));
+      return {
+        ...item,
+        matchedKeywords: matched,
+        score: matched.length,
+      };
+    })
+    .sort((a, b) => b.score - a.score || a.id - b.id)
+    .slice(0, limit);
 }
 
 export function formatRupiah(amount: number): string {
@@ -241,4 +98,17 @@ export function formatTanggal(date: Date | string): string {
     month: "short",
     year: "numeric",
   }).format(d);
+}
+
+export function toEmbedVideoUrl(url: string): string {
+  const trimmed = url.trim();
+  if (!trimmed) return "";
+
+  const watchMatch = trimmed.match(
+    /(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{6,})/
+  );
+  if (watchMatch) {
+    return `https://www.youtube.com/embed/${watchMatch[1]}`;
+  }
+  return trimmed;
 }

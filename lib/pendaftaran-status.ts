@@ -1,77 +1,50 @@
 import type { PrismaClient } from "@/app/generated/prisma/client";
-import { REQUIRED_BERKAS, normalizeJenisBerkas } from "@/lib/spmb";
 
 type DbClient = Pick<
   PrismaClient,
-  "pendaftaran" | "berkasPendaftar" | "pembayaran"
+  "pendaftaran" | "persyaratan" | "berkasPendaftaran"
 >;
 
 /**
- * Advances pendaftaran status once payment is `lunas`:
- * - `terverifikasi` if all required berkas have a `valid` latest upload
- * - `menunggu_verifikasi` otherwise
- * Does not override terminal/post-verification states such as `selesai_seleksi` or `ditolak`.
+ * Menghitung ulang `status_verifikasi` pendaftaran berdasarkan rubrik:
+ * - "Ditolak" jika ada berkas yang ditolak
+ * - "Terverifikasi" jika semua persyaratan aktif yang bersifat wajib sudah berstatus "Valid"
+ * - "Menunggu" jika masih ada berkas wajib yang belum diunggah atau masih menunggu validasi
  */
-export async function syncPendaftaranAfterApprovalOrPayment(
+export async function recomputeStatusVerifikasi(
   db: DbClient,
   pendaftaranId: number
-): Promise<string | null> {
-  const pendaftaran = await db.pendaftaran.findUnique({
-    where: { id: pendaftaranId },
-    select: {
-      id: true,
-      status_pendaftaran: true,
-      berkas_pendaftar: {
-        select: {
-          jenis_berkas: true,
-          status_validasi: true,
-          uploaded_at: true,
-        },
-        orderBy: { uploaded_at: "desc" },
-      },
-      pembayaran: {
-        select: { status_bayar: true },
-      },
-    },
-  });
+): Promise<"Menunggu" | "Terverifikasi" | "Ditolak"> {
+  const [requiredList, uploadedList] = await Promise.all([
+    db.persyaratan.findMany({
+      where: { is_aktif: true, wajib: true },
+      select: { id: true },
+    }),
+    db.berkasPendaftaran.findMany({
+      where: { pendaftaran_id: pendaftaranId },
+      select: { persyaratan_id: true, status_validasi: true },
+    }),
+  ]);
 
-  if (!pendaftaran) return null;
+  let nextStatus: "Menunggu" | "Terverifikasi" | "Ditolak" = "Menunggu";
 
-  const hasLunasPayment = pendaftaran.pembayaran.some(
-    (pay) => pay.status_bayar === "lunas"
-  );
-  if (!hasLunasPayment) {
-    return pendaftaran.status_pendaftaran;
-  }
-
-  const canAdvance = [
-    "draft",
-    "menunggu_pembayaran",
-    "menunggu_verifikasi",
-  ].includes(pendaftaran.status_pendaftaran);
-  if (!canAdvance) {
-    return pendaftaran.status_pendaftaran;
-  }
-
-  const latestByKey = new Map<string, string>();
-  for (const b of pendaftaran.berkas_pendaftar) {
-    const key = normalizeJenisBerkas(b.jenis_berkas) ?? b.jenis_berkas;
-    if (!latestByKey.has(key)) {
-      latestByKey.set(key, b.status_validasi);
+  if (uploadedList.some((b) => b.status_validasi === "Ditolak")) {
+    nextStatus = "Ditolak";
+  } else if (requiredList.length > 0) {
+    const validIds = new Set(
+      uploadedList
+        .filter((b) => b.status_validasi === "Valid")
+        .map((b) => b.persyaratan_id)
+    );
+    if (requiredList.every((req) => validIds.has(req.id))) {
+      nextStatus = "Terverifikasi";
     }
   }
 
-  const allBerkasValid = REQUIRED_BERKAS.every(
-    (req) => latestByKey.get(req.key) === "valid"
-  );
-
-  const nextStatus = allBerkasValid ? "terverifikasi" : "menunggu_verifikasi";
-  if (pendaftaran.status_pendaftaran !== nextStatus) {
-    await db.pendaftaran.update({
-      where: { id: pendaftaranId },
-      data: { status_pendaftaran: nextStatus },
-    });
-  }
+  await db.pendaftaran.update({
+    where: { id: pendaftaranId },
+    data: { status_verifikasi: nextStatus },
+  });
 
   return nextStatus;
 }

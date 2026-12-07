@@ -1,714 +1,915 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   CheckCircle2,
-  Pencil,
+  ClipboardList,
+  Edit3,
+  Eye,
+  GraduationCap,
   Plus,
   Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { ModalDialog } from "@/components/ui/ModalDialog";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { formatRupiah, formatTanggal } from "@/lib/spmb";
+import {
+  VALIDATION_LIMITS,
+  parseJurusanPayload,
+  parsePersyaratanPayload,
+} from "@/lib/validation";
 
-export interface JalurAdminRow {
+export interface JurusanAdminRow {
   id: number;
-  kode_jalur: string;
-  nama_jalur: string;
-  tahun_akademik: string;
-  biaya_pendaftaran: number;
-  tanggal_buka: string;
-  tanggal_tutup: string;
-  is_aktif: boolean;
-}
-
-export interface ProdiAdminRow {
-  id: number;
-  kode_prodi: string;
-  nama_prodi: string;
-  jenjang: string;
-  fakultas: string;
+  kode_jurusan: string;
+  nama_jurusan: string;
+  deskripsi: string;
+  kata_kunci: string;
+  foto_url: string;
+  video_url: string | null;
   kuota: number;
   is_aktif: boolean;
 }
 
-const INPUT_CLASS =
-  "w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/20";
+export interface PersyaratanAdminRow {
+  id: number;
+  kode: string;
+  nama: string;
+  wajib: boolean;
+  format: string;
+  ukuran_maks_mb: number;
+  keterangan: string | null;
+  is_aktif: boolean;
+}
+
+const DEFAULT_JURUSAN_FORM = {
+  kode_jurusan: "",
+  nama_jurusan: "",
+  deskripsi: "",
+  kata_kunci: "",
+  foto_url: "/images/jurusan/rpl.png",
+  video_url: "",
+  kuota: "72",
+  is_aktif: true,
+};
+
+const DEFAULT_PERSYARATAN_FORM = {
+  kode: "",
+  nama: "",
+  wajib: true,
+  format: "pdf,jpg,png",
+  ukuran_maks_mb: "2",
+  keterangan: "",
+  is_aktif: true,
+};
 
 export function MasterDataClient({
-  jalurList,
-  prodiList,
+  jurusanList,
+  persyaratanList,
 }: {
-  jalurList: JalurAdminRow[];
-  prodiList: ProdiAdminRow[];
+  jurusanList: JurusanAdminRow[];
+  persyaratanList: PersyaratanAdminRow[];
 }) {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<"jalur" | "prodi">("jalur");
-  const [error, setError] = useState("");
+  const [activeTab, setActiveTab] = useState<"jurusan" | "persyaratan">(
+    "jurusan",
+  );
+  const [message, setMessage] = useState<{
+    type: "error" | "success";
+    text: string;
+  } | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  // Modal Jurusan
+  const [jurusanModalOpen, setJurusanModalOpen] = useState(false);
+  const [editingJurusanId, setEditingJurusanId] = useState<number | null>(null);
+  const [jurusanForm, setJurusanForm] = useState(DEFAULT_JURUSAN_FORM);
+
+  // Modal Persyaratan
+  const [persyaratanModalOpen, setPersyaratanModalOpen] = useState(false);
+  const [editingPersyaratanId, setEditingPersyaratanId] = useState<
+    number | null
+  >(null);
+  const [persyaratanForm, setPersyaratanForm] = useState(
+    DEFAULT_PERSYARATAN_FORM,
+  );
   const [modalError, setModalError] = useState("");
-  const [success, setSuccess] = useState("");
-  const [isBusy, setIsBusy] = useState(false);
 
-  // Jalur form state
-  const [editingJalurId, setEditingJalurId] = useState<number | null>(null);
-  const [showJalurForm, setShowJalurForm] = useState(false);
-  const [kodeJalur, setKodeJalur] = useState("");
-  const [namaJalur, setNamaJalur] = useState("");
-  const [tahunAkademik, setTahunAkademik] = useState("2026/2027");
-  const [biayaPendaftaran, setBiayaPendaftaran] = useState("250000");
-  const [tanggalBuka, setTanggalBuka] = useState("");
-  const [tanggalTutup, setTanggalTutup] = useState("");
-  const [jalurAktif, setJalurAktif] = useState(true);
+  // Konfirmasi hapus
+  const [confirmDelete, setConfirmDelete] = useState<{
+    kind: "jurusan" | "persyaratan";
+    id: number;
+    label: string;
+  } | null>(null);
 
-  // Prodi form state
-  const [editingProdiId, setEditingProdiId] = useState<number | null>(null);
-  const [showProdiForm, setShowProdiForm] = useState(false);
-  const [kodeProdi, setKodeProdi] = useState("");
-  const [namaProdi, setNamaProdi] = useState("");
-  const [jenjang, setJenjang] = useState("S1");
-  const [fakultas, setFakultas] = useState("");
-  const [kuota, setKuota] = useState("100");
-  const [prodiAktif, setProdiAktif] = useState(true);
-
-  function openNewJalur() {
-    setError("");
+  function openCreateJurusan() {
+    setMessage(null);
     setModalError("");
-    setSuccess("");
-    setEditingJalurId(null);
-    setKodeJalur("");
-    setNamaJalur("");
-    setTahunAkademik("2026/2027");
-    setBiayaPendaftaran("250000");
-    setTanggalBuka("");
-    setTanggalTutup("");
-    setJalurAktif(true);
-    setShowJalurForm(true);
+    setEditingJurusanId(null);
+    setJurusanForm(DEFAULT_JURUSAN_FORM);
+    setJurusanModalOpen(true);
   }
 
-  function openEditJalur(row: JalurAdminRow) {
-    setError("");
+  function openEditJurusan(row: JurusanAdminRow) {
+    setMessage(null);
     setModalError("");
-    setSuccess("");
-    setEditingJalurId(row.id);
-    setKodeJalur(row.kode_jalur);
-    setNamaJalur(row.nama_jalur);
-    setTahunAkademik(row.tahun_akademik);
-    setBiayaPendaftaran(String(row.biaya_pendaftaran));
-    setTanggalBuka(row.tanggal_buka.slice(0, 10));
-    setTanggalTutup(row.tanggal_tutup.slice(0, 10));
-    setJalurAktif(row.is_aktif);
-    setShowJalurForm(true);
+    setEditingJurusanId(row.id);
+    setJurusanForm({
+      kode_jurusan: row.kode_jurusan,
+      nama_jurusan: row.nama_jurusan,
+      deskripsi: row.deskripsi,
+      kata_kunci: row.kata_kunci,
+      foto_url: row.foto_url,
+      video_url: row.video_url ?? "",
+      kuota: String(row.kuota),
+      is_aktif: row.is_aktif,
+    });
+    setJurusanModalOpen(true);
   }
 
-  function openNewProdi() {
-    setError("");
-    setModalError("");
-    setSuccess("");
-    setEditingProdiId(null);
-    setKodeProdi("");
-    setNamaProdi("");
-    setJenjang("S1");
-    setFakultas("");
-    setKuota("100");
-    setProdiAktif(true);
-    setShowProdiForm(true);
-  }
-
-  function openEditProdi(row: ProdiAdminRow) {
-    setError("");
-    setModalError("");
-    setSuccess("");
-    setEditingProdiId(row.id);
-    setKodeProdi(row.kode_prodi);
-    setNamaProdi(row.nama_prodi);
-    setJenjang(row.jenjang);
-    setFakultas(row.fakultas);
-    setKuota(String(row.kuota));
-    setProdiAktif(row.is_aktif);
-    setShowProdiForm(true);
-  }
-
-  async function handleSaveJalur(e: FormEvent<HTMLFormElement>) {
+  async function handleSubmitJurusan(e: FormEvent) {
     e.preventDefault();
     setModalError("");
-    setSuccess("");
-    setIsBusy(true);
+    setMessage(null);
 
+    const parsed = parseJurusanPayload(
+      {
+        kode_jurusan: jurusanForm.kode_jurusan,
+        nama_jurusan: jurusanForm.nama_jurusan,
+        deskripsi: jurusanForm.deskripsi,
+        kata_kunci: jurusanForm.kata_kunci,
+        foto_url: jurusanForm.foto_url,
+        video_url: jurusanForm.video_url,
+        kuota: Number(jurusanForm.kuota),
+        is_aktif: jurusanForm.is_aktif,
+      },
+      true,
+    );
+    if (!parsed.ok) {
+      setModalError(parsed.error);
+      return;
+    }
+
+    setSubmitting(true);
     try {
-      const url = editingJalurId
-        ? `/api/admin/jalur/${editingJalurId}`
-        : "/api/admin/jalur";
-      const method = editingJalurId ? "PUT" : "POST";
+      const url = editingJurusanId
+        ? `/api/admin/jurusan/${editingJurusanId}`
+        : "/api/admin/jurusan";
+      const method = editingJurusanId ? "PUT" : "POST";
 
       const res = await fetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          kode_jalur: kodeJalur,
-          nama_jalur: namaJalur,
-          tahun_akademik: tahunAkademik,
-          biaya_pendaftaran: Number(biayaPendaftaran),
-          tanggal_buka: tanggalBuka,
-          tanggal_tutup: tanggalTutup,
-          is_aktif: jalurAktif,
-        }),
+        body: JSON.stringify(parsed.data),
       });
       const data = await res.json();
       if (!res.ok) {
-        setModalError(data?.error || "Gagal menyimpan jalur seleksi.");
+        setModalError(data?.error || "Gagal menyimpan data jurusan.");
+        setSubmitting(false);
         return;
       }
-      setSuccess(
-        editingJalurId
-          ? "Jalur seleksi berhasil diperbarui."
-          : "Jalur seleksi baru berhasil ditambahkan."
-      );
-      setShowJalurForm(false);
+
+      setJurusanModalOpen(false);
+      setMessage({
+        type: "success",
+        text: data?.message || "Data jurusan berhasil disimpan.",
+      });
       router.refresh();
     } catch {
-      setModalError("Terjadi gangguan jaringan.");
+      setModalError("Terjadi kesalahan jaringan.");
     } finally {
-      setIsBusy(false);
+      setSubmitting(false);
     }
   }
 
-  async function handleDeleteJalur(id: number) {
-    setError("");
-    setSuccess("");
-    setIsBusy(true);
-    try {
-      const res = await fetch(`/api/admin/jalur/${id}`, { method: "DELETE" });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data?.error || "Gagal menghapus jalur seleksi.");
-        return;
-      }
-      setSuccess("Jalur seleksi berhasil dihapus.");
-      router.refresh();
-    } catch {
-      setError("Terjadi gangguan jaringan.");
-    } finally {
-      setIsBusy(false);
-    }
+  function openCreatePersyaratan() {
+    setMessage(null);
+    setModalError("");
+    setEditingPersyaratanId(null);
+    setPersyaratanForm(DEFAULT_PERSYARATAN_FORM);
+    setPersyaratanModalOpen(true);
   }
 
-  async function handleSaveProdi(e: FormEvent<HTMLFormElement>) {
+  function openEditPersyaratan(row: PersyaratanAdminRow) {
+    setMessage(null);
+    setModalError("");
+    setEditingPersyaratanId(row.id);
+    setPersyaratanForm({
+      kode: row.kode,
+      nama: row.nama,
+      wajib: row.wajib,
+      format: row.format,
+      ukuran_maks_mb: String(row.ukuran_maks_mb),
+      keterangan: row.keterangan ?? "",
+      is_aktif: row.is_aktif,
+    });
+    setPersyaratanModalOpen(true);
+  }
+
+  async function handleSubmitPersyaratan(e: FormEvent) {
     e.preventDefault();
     setModalError("");
-    setSuccess("");
-    setIsBusy(true);
+    setMessage(null);
 
+    const parsed = parsePersyaratanPayload(
+      {
+        kode: persyaratanForm.kode,
+        nama: persyaratanForm.nama,
+        wajib: persyaratanForm.wajib,
+        format: persyaratanForm.format,
+        ukuran_maks_mb: Number(persyaratanForm.ukuran_maks_mb),
+        keterangan: persyaratanForm.keterangan,
+        is_aktif: persyaratanForm.is_aktif,
+      },
+      true,
+    );
+    if (!parsed.ok) {
+      setModalError(parsed.error);
+      return;
+    }
+
+    setSubmitting(true);
     try {
-      const url = editingProdiId
-        ? `/api/admin/prodi/${editingProdiId}`
-        : "/api/admin/prodi";
-      const method = editingProdiId ? "PUT" : "POST";
+      const url = editingPersyaratanId
+        ? `/api/admin/persyaratan/${editingPersyaratanId}`
+        : "/api/admin/persyaratan";
+      const method = editingPersyaratanId ? "PUT" : "POST";
 
       const res = await fetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          kode_prodi: kodeProdi,
-          nama_prodi: namaProdi,
-          jenjang,
-          fakultas,
-          kuota: Number(kuota),
-          is_aktif: prodiAktif,
-        }),
+        body: JSON.stringify(parsed.data),
       });
       const data = await res.json();
       if (!res.ok) {
-        setModalError(data?.error || "Gagal menyimpan program studi.");
+        setModalError(data?.error || "Gagal menyimpan data persyaratan.");
+        setSubmitting(false);
         return;
       }
-      setSuccess(
-        editingProdiId
-          ? "Program studi berhasil diperbarui."
-          : "Program studi baru berhasil ditambahkan."
-      );
-      setShowProdiForm(false);
+
+      setPersyaratanModalOpen(false);
+      setMessage({
+        type: "success",
+        text: data?.message || "Data persyaratan berhasil disimpan.",
+      });
       router.refresh();
     } catch {
-      setModalError("Terjadi gangguan jaringan.");
+      setModalError("Terjadi kesalahan jaringan.");
     } finally {
-      setIsBusy(false);
+      setSubmitting(false);
     }
   }
 
-  async function handleDeleteProdi(id: number) {
-    setError("");
-    setSuccess("");
-    setIsBusy(true);
+  async function executeDelete() {
+    if (!confirmDelete) return;
+    setSubmitting(true);
+    setMessage(null);
+
     try {
-      const res = await fetch(`/api/admin/prodi/${id}`, { method: "DELETE" });
+      const url =
+        confirmDelete.kind === "jurusan"
+          ? `/api/admin/jurusan/${confirmDelete.id}`
+          : `/api/admin/persyaratan/${confirmDelete.id}`;
+
+      const res = await fetch(url, { method: "DELETE" });
       const data = await res.json();
+
       if (!res.ok) {
-        setError(data?.error || "Gagal menghapus program studi.");
-        return;
+        setMessage({
+          type: "error",
+          text: data?.error || "Gagal menghapus data.",
+        });
+      } else {
+        setMessage({
+          type: "success",
+          text: data?.message || "Data berhasil dihapus.",
+        });
+        router.refresh();
       }
-      setSuccess("Program studi berhasil dihapus.");
-      router.refresh();
     } catch {
-      setError("Terjadi gangguan jaringan.");
+      setMessage({ type: "error", text: "Terjadi kesalahan jaringan." });
     } finally {
-      setIsBusy(false);
+      setConfirmDelete(null);
+      setSubmitting(false);
     }
   }
 
   return (
     <div className="space-y-6">
-      {/* Tabs + Add CTA */}
+      {message && (
+        <div
+          role={message.type === "error" ? "alert" : "status"}
+          className={`flex items-center gap-2.5 rounded-xl border px-4 py-3 text-sm ${
+            message.type === "error"
+              ? "border-rose-200 bg-rose-50 text-rose-800"
+              : "border-emerald-200 bg-emerald-50 text-emerald-800"
+          }`}
+        >
+          {message.type === "error" ? (
+            <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          ) : (
+            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+          )}
+          <span>{message.text}</span>
+        </div>
+      )}
+
+      {/* Tab Switcher + Action Button */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="inline-flex rounded-2xl border border-slate-200 bg-white p-1 shadow-2xs">
           <button
             type="button"
-            onClick={() => {
-              setActiveTab("jalur");
-              setError("");
-              setSuccess("");
-            }}
-            className={`rounded-xl px-4 py-2 text-xs font-bold transition cursor-pointer ${
-              activeTab === "jalur"
+            onClick={() => setActiveTab("jurusan")}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
+              activeTab === "jurusan"
                 ? "bg-[#1e293b] text-white"
-                : "text-slate-600 hover:text-[#1e293b]"
+                : "text-slate-600 hover:bg-slate-100"
             }`}
           >
-            Jalur Seleksi ({jalurList.length})
+            <GraduationCap className="h-4 w-4" aria-hidden="true" />
+            Jurusan ({jurusanList.length})
           </button>
           <button
             type="button"
-            onClick={() => {
-              setActiveTab("prodi");
-              setError("");
-              setSuccess("");
-            }}
-            className={`rounded-xl px-4 py-2 text-xs font-bold transition cursor-pointer ${
-              activeTab === "prodi"
+            onClick={() => setActiveTab("persyaratan")}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
+              activeTab === "persyaratan"
                 ? "bg-[#1e293b] text-white"
-                : "text-slate-600 hover:text-[#1e293b]"
+                : "text-slate-600 hover:bg-slate-100"
             }`}
           >
-            Program Studi ({prodiList.length})
+            <ClipboardList className="h-4 w-4" aria-hidden="true" />
+            Persyaratan Berkas ({persyaratanList.length})
           </button>
         </div>
 
-        <Button
-          type="button"
-          size="sm"
-          onClick={activeTab === "jalur" ? openNewJalur : openNewProdi}
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          {activeTab === "jalur" ? "Tambah Jalur" : "Tambah Prodi"}
-        </Button>
+        {activeTab === "jurusan" ? (
+          <Button
+            type="button"
+            variant="primary"
+            onClick={openCreateJurusan}
+            className="gap-2"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Tambah Jurusan
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            variant="primary"
+            onClick={openCreatePersyaratan}
+            className="gap-2"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Tambah Persyaratan
+          </Button>
+        )}
       </div>
 
-      {error && (
-        <div
-          role="alert"
-          className="flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"
-        >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{error}</span>
+      {/* Tabel Jurusan */}
+      {activeTab === "jurusan" ? (
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+              <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="px-5 py-3.5">Kode</th>
+                  <th className="px-5 py-3.5">Nama Jurusan</th>
+                  <th className="px-5 py-3.5">Kata Kunci AI</th>
+                  <th className="px-5 py-3.5">Kuota</th>
+                  <th className="px-5 py-3.5">Status</th>
+                  <th className="px-5 py-3.5 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {jurusanList.map((row) => (
+                  <tr key={row.id} className="hover:bg-slate-50/70">
+                    <td className="px-5 py-3.5 font-mono text-xs font-bold text-[#1e293b]">
+                      {row.kode_jurusan}
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <p className="font-semibold text-[#1e293b]">
+                        {row.nama_jurusan}
+                      </p>
+                      <p className="mt-0.5 line-clamp-1 max-w-md text-xs text-slate-500">
+                        {row.deskripsi}
+                      </p>
+                    </td>
+                    <td className="px-5 py-3.5 text-xs text-slate-600">
+                      {row.kata_kunci}
+                    </td>
+                    <td className="px-5 py-3.5 font-semibold text-[#1e293b]">
+                      {row.kuota} kursi
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <StatusBadge
+                        status={row.is_aktif ? "Aktif" : "Nonaktif"}
+                      />
+                    </td>
+                    <td className="px-5 py-3.5 text-right">
+                      <div className="inline-flex items-center gap-2">
+                        <Link
+                          href={`/admin/master/jurusan/${row.id}`}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-cyan-700 hover:bg-cyan-50"
+                        >
+                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                          Detail
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => openEditJurusan(row)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfirmDelete({
+                              kind: "jurusan",
+                              id: row.id,
+                              label: row.nama_jurusan,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          Hapus
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+              <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="px-5 py-3.5">Kode</th>
+                  <th className="px-5 py-3.5">Nama Persyaratan</th>
+                  <th className="px-5 py-3.5">Kategori</th>
+                  <th className="px-5 py-3.5">Format &amp; Ukuran</th>
+                  <th className="px-5 py-3.5">Status</th>
+                  <th className="px-5 py-3.5 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {persyaratanList.map((row) => (
+                  <tr key={row.id} className="hover:bg-slate-50/70">
+                    <td className="px-5 py-3.5 font-mono text-xs font-bold text-[#1e293b]">
+                      {row.kode}
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <p className="font-semibold text-[#1e293b]">{row.nama}</p>
+                      {row.keterangan && (
+                        <p className="mt-0.5 line-clamp-1 max-w-md text-xs text-slate-500">
+                          {row.keterangan}
+                        </p>
+                      )}
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <StatusBadge status={row.wajib ? "Wajib" : "Opsional"} />
+                    </td>
+                    <td className="px-5 py-3.5 text-xs text-slate-600">
+                      <span className="font-semibold text-[#1e293b]">
+                        {row.format}
+                      </span>{" "}
+                      · Maks {row.ukuran_maks_mb} MB
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <StatusBadge
+                        status={row.is_aktif ? "Aktif" : "Nonaktif"}
+                      />
+                    </td>
+                    <td className="px-5 py-3.5 text-right">
+                      <div className="inline-flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openEditPersyaratan(row)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfirmDelete({
+                              kind: "persyaratan",
+                              id: row.id,
+                              label: row.nama,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          Hapus
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
-      {success && (
-        <div
-          role="status"
-          className="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700"
-        >
-          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{success}</span>
-        </div>
-      )}
-
-      {/* Modal Tambah / Edit Jalur Seleksi */}
+      {/* Modal Form Jurusan */}
       <ModalDialog
-        open={showJalurForm}
-        onClose={() => setShowJalurForm(false)}
-        title={editingJalurId ? "Edit Jalur Seleksi" : "Tambah Jalur Seleksi"}
-        subtitle="Atur kode jalur, biaya pendaftaran, dan jadwal pembukaan."
+        open={jurusanModalOpen}
+        onClose={() => setJurusanModalOpen(false)}
+        title={editingJurusanId ? "Edit Jurusan" : "Tambah Jurusan Baru"}
+        subtitle="Lengkapi informasi kompetensi keahlian beserta kata kunci untuk rekomendasi AI."
       >
-        <form onSubmit={handleSaveJalur} className="space-y-4">
+        <form onSubmit={handleSubmitJurusan} noValidate className="space-y-4">
           {modalError && (
             <div
               role="alert"
-              className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
+              className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800"
             >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{modalError}</span>
             </div>
           )}
-
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-700">
-                Kode Jalur
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-[#1e293b]">
+                Kode Jurusan
               </label>
               <input
                 type="text"
                 required
-                value={kodeJalur}
-                onChange={(e) => setKodeJalur(e.target.value)}
-                placeholder="SNBP-2026"
-                className={INPUT_CLASS}
+                minLength={VALIDATION_LIMITS.kodeJurusanMin}
+                maxLength={VALIDATION_LIMITS.kodeJurusanMax}
+                value={jurusanForm.kode_jurusan}
+                onChange={(e) =>
+                  setJurusanForm((prev) => ({
+                    ...prev,
+                    kode_jurusan: e.target.value,
+                  }))
+                }
+                placeholder="RPL"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm uppercase focus:border-cyan-500 focus:outline-none"
               />
             </div>
-            <div className="space-y-1 sm:col-span-2">
-              <label className="text-xs font-semibold text-slate-700">
-                Nama Jalur
-              </label>
-              <input
-                type="text"
-                required
-                value={namaJalur}
-                onChange={(e) => setNamaJalur(e.target.value)}
-                placeholder="Jalur Prestasi (Rapor)"
-                className={INPUT_CLASS}
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-700">
-                Tahun Akademik
-              </label>
-              <input
-                type="text"
-                required
-                value={tahunAkademik}
-                onChange={(e) => setTahunAkademik(e.target.value)}
-                placeholder="2026/2027"
-                className={INPUT_CLASS}
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-700">
-                Biaya Pendaftaran (Rp)
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-[#1e293b]">
+                Kuota Kursi
               </label>
               <input
                 type="number"
-                min={0}
+                min={VALIDATION_LIMITS.kuotaMin}
+                max={VALIDATION_LIMITS.kuotaMax}
                 required
-                value={biayaPendaftaran}
-                onChange={(e) => setBiayaPendaftaran(e.target.value)}
-                className={INPUT_CLASS}
-              />
-            </div>
-            <div className="flex items-end pb-2">
-              <label className="inline-flex items-center gap-2 text-sm font-medium text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={jalurAktif}
-                  onChange={(e) => setJalurAktif(e.target.checked)}
-                  className="h-4 w-4 accent-cyan-600"
-                />
-                Status Aktif
-              </label>
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-700">
-                Tanggal Buka
-              </label>
-              <input
-                type="date"
-                required
-                value={tanggalBuka}
-                onChange={(e) => setTanggalBuka(e.target.value)}
-                className={INPUT_CLASS}
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-700">
-                Tanggal Tutup
-              </label>
-              <input
-                type="date"
-                required
-                value={tanggalTutup}
-                onChange={(e) => setTanggalTutup(e.target.value)}
-                className={INPUT_CLASS}
+                value={jurusanForm.kuota}
+                onChange={(e) =>
+                  setJurusanForm((prev) => ({ ...prev, kuota: e.target.value }))
+                }
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none"
               />
             </div>
           </div>
 
-          <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-4">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => setShowJalurForm(false)}
-            >
-              Batal
-            </Button>
-            <Button type="submit" size="sm" loading={isBusy}>
-              Simpan Jalur
-            </Button>
-          </div>
-        </form>
-      </ModalDialog>
-
-      {/* Modal Tambah / Edit Program Studi */}
-      <ModalDialog
-        open={showProdiForm}
-        onClose={() => setShowProdiForm(false)}
-        title={editingProdiId ? "Edit Program Studi" : "Tambah Program Studi"}
-        subtitle="Kelola kode prodi, jenjang, fakultas, dan kuota penerimaan."
-      >
-        <form onSubmit={handleSaveProdi} className="space-y-4">
-          {modalError && (
-            <div
-              role="alert"
-              className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
-            >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>{modalError}</span>
-            </div>
-          )}
-
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-700">
-                Kode Prodi
-              </label>
-              <input
-                type="text"
-                required
-                value={kodeProdi}
-                onChange={(e) => setKodeProdi(e.target.value)}
-                placeholder="TI-S1"
-                className={INPUT_CLASS}
-              />
-            </div>
-            <div className="space-y-1 sm:col-span-2">
-              <label className="text-xs font-semibold text-slate-700">
-                Nama Program Studi
-              </label>
-              <input
-                type="text"
-                required
-                value={namaProdi}
-                onChange={(e) => setNamaProdi(e.target.value)}
-                placeholder="Teknik Informatika"
-                className={INPUT_CLASS}
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-700">
-                Jenjang
-              </label>
-              <select
-                value={jenjang}
-                onChange={(e) => setJenjang(e.target.value)}
-                className={INPUT_CLASS}
-              >
-                <option value="S1">S1</option>
-                <option value="D4">D4</option>
-                <option value="D3">D3</option>
-                <option value="S2">S2</option>
-              </select>
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-700">
-                Fakultas
-              </label>
-              <input
-                type="text"
-                required
-                value={fakultas}
-                onChange={(e) => setFakultas(e.target.value)}
-                placeholder="Fakultas Ilmu Komputer"
-                className={INPUT_CLASS}
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-700">
-                Kuota
-              </label>
-              <input
-                type="number"
-                min={1}
-                required
-                value={kuota}
-                onChange={(e) => setKuota(e.target.value)}
-                className={INPUT_CLASS}
-              />
-            </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-[#1e293b]">
+              Nama Jurusan
+            </label>
+            <input
+              type="text"
+              required
+              minLength={VALIDATION_LIMITS.namaJurusanMin}
+              maxLength={VALIDATION_LIMITS.namaJurusanMax}
+              value={jurusanForm.nama_jurusan}
+              onChange={(e) =>
+                setJurusanForm((prev) => ({
+                  ...prev,
+                  nama_jurusan: e.target.value,
+                }))
+              }
+              placeholder="Rekayasa Perangkat Lunak"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none"
+            />
           </div>
 
-          <label className="inline-flex items-center gap-2 text-sm font-medium text-slate-700 cursor-pointer">
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-[#1e293b]">
+              Deskripsi Lengkap
+            </label>
+            <textarea
+              required
+              minLength={VALIDATION_LIMITS.deskripsiJurusanMin}
+              maxLength={VALIDATION_LIMITS.deskripsiJurusanMax}
+              rows={3}
+              value={jurusanForm.deskripsi}
+              onChange={(e) =>
+                setJurusanForm((prev) => ({
+                  ...prev,
+                  deskripsi: e.target.value,
+                }))
+              }
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-[#1e293b]">
+              Kata Kunci
+            </label>
+            <input
+              type="text"
+              required
+              minLength={VALIDATION_LIMITS.kataKunciMin}
+              maxLength={VALIDATION_LIMITS.kataKunciMax}
+              value={jurusanForm.kata_kunci}
+              onChange={(e) =>
+                setJurusanForm((prev) => ({
+                  ...prev,
+                  kata_kunci: e.target.value,
+                }))
+              }
+              placeholder="coding, web, aplikasi, teknologi"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none"
+            />
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-[#1e293b]">
+                URL Foto Sampul
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={VALIDATION_LIMITS.urlMax}
+                value={jurusanForm.foto_url}
+                onChange={(e) =>
+                  setJurusanForm((prev) => ({
+                    ...prev,
+                    foto_url: e.target.value,
+                  }))
+                }
+                placeholder="/images/jurusan/rpl.png"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-[#1e293b]">
+                URL Video Profil
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={VALIDATION_LIMITS.urlMax}
+                value={jurusanForm.video_url}
+                onChange={(e) =>
+                  setJurusanForm((prev) => ({
+                    ...prev,
+                    video_url: e.target.value,
+                  }))
+                }
+                placeholder="https://www.youtube.com/watch?v=..."
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
             <input
               type="checkbox"
-              checked={prodiAktif}
-              onChange={(e) => setProdiAktif(e.target.checked)}
-              className="h-4 w-4 accent-cyan-600"
+              checked={jurusanForm.is_aktif}
+              onChange={(e) =>
+                setJurusanForm((prev) => ({
+                  ...prev,
+                  is_aktif: e.target.checked,
+                }))
+              }
+              className="h-4 w-4 rounded border-slate-300 text-cyan-600"
             />
-            Status Aktif
+            Jurusan Aktif Dibuka
           </label>
 
-          <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-4">
+          <div className="flex justify-end gap-2 pt-2">
             <Button
               type="button"
               variant="secondary"
-              size="sm"
-              onClick={() => setShowProdiForm(false)}
+              onClick={() => setJurusanModalOpen(false)}
             >
               Batal
             </Button>
-            <Button type="submit" size="sm" loading={isBusy}>
-              Simpan Prodi
+            <Button type="submit" variant="primary" loading={submitting}>
+              Simpan Jurusan
             </Button>
           </div>
         </form>
       </ModalDialog>
 
-      {/* JALUR TAB */}
-      {activeTab === "jalur" && (
-        <div className="space-y-5">
-          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-200 bg-slate-50 text-xs font-bold uppercase tracking-wider text-slate-500">
-                  <tr>
-                    <th className="px-5 py-3.5">Kode</th>
-                    <th className="px-5 py-3.5">Nama Jalur</th>
-                    <th className="px-5 py-3.5">Biaya</th>
-                    <th className="px-5 py-3.5">Periode</th>
-                    <th className="px-5 py-3.5">Status</th>
-                    <th className="px-5 py-3.5 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {jalurList.map((row) => (
-                    <tr key={row.id} className="hover:bg-slate-50/70">
-                      <td className="px-5 py-3.5 font-mono text-xs font-bold text-[#1e293b]">
-                        {row.kode_jalur}
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <p className="font-semibold text-[#1e293b]">
-                          {row.nama_jalur}
-                        </p>
-                        <p className="text-xs text-slate-400">
-                          TA {row.tahun_akademik}
-                        </p>
-                      </td>
-                      <td className="px-5 py-3.5 font-semibold text-cyan-700">
-                        {formatRupiah(row.biaya_pendaftaran)}
-                      </td>
-                      <td className="px-5 py-3.5 text-xs text-slate-600">
-                        {formatTanggal(row.tanggal_buka)} &ndash;{" "}
-                        {formatTanggal(row.tanggal_tutup)}
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <StatusBadge
-                          status={row.is_aktif ? "valid" : "draft"}
-                          labelOverride={row.is_aktif ? "Aktif" : "Nonaktif"}
-                        />
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <div className="flex justify-end gap-2">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => openEditJalur(row)}
-                          >
-                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                            Edit
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="danger"
-                            disabled={isBusy}
-                            onClick={() => void handleDeleteJalur(row.id)}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+      {/* Modal Form Persyaratan */}
+      <ModalDialog
+        open={persyaratanModalOpen}
+        onClose={() => setPersyaratanModalOpen(false)}
+        title={
+          editingPersyaratanId
+            ? "Edit Persyaratan Berkas"
+            : "Tambah Persyaratan Berkas"
+        }
+        subtitle="Atur jenis dokumen, sifat wajib/opsional, format yang diterima, dan batas ukuran file."
+      >
+        <form
+          onSubmit={handleSubmitPersyaratan}
+          noValidate
+          className="space-y-4"
+        >
+          {modalError && (
+            <div
+              role="alert"
+              className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800"
+            >
+              <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{modalError}</span>
+            </div>
+          )}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-[#1e293b]">
+                Kode Persyaratan
+              </label>
+              <input
+                type="text"
+                required
+                minLength={VALIDATION_LIMITS.kodePersyaratanMin}
+                maxLength={VALIDATION_LIMITS.kodePersyaratanMax}
+                value={persyaratanForm.kode}
+                onChange={(e) =>
+                  setPersyaratanForm((prev) => ({
+                    ...prev,
+                    kode: e.target.value,
+                  }))
+                }
+                placeholder="IJAZAH_SKL"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm uppercase focus:border-cyan-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-[#1e293b]">
+                Ukuran Maksimal (MB)
+              </label>
+              <input
+                type="number"
+                min={VALIDATION_LIMITS.ukuranMaksMbMin}
+                max={VALIDATION_LIMITS.ukuranMaksMbMax}
+                required
+                value={persyaratanForm.ukuran_maks_mb}
+                onChange={(e) =>
+                  setPersyaratanForm((prev) => ({
+                    ...prev,
+                    ukuran_maks_mb: e.target.value,
+                  }))
+                }
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none"
+              />
             </div>
           </div>
-        </div>
-      )}
 
-      {/* PRODI TAB */}
-      {activeTab === "prodi" && (
-        <div className="space-y-5">
-          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-200 bg-slate-50 text-xs font-bold uppercase tracking-wider text-slate-500">
-                  <tr>
-                    <th className="px-5 py-3.5">Kode</th>
-                    <th className="px-5 py-3.5">Program Studi</th>
-                    <th className="px-5 py-3.5">Jenjang</th>
-                    <th className="px-5 py-3.5">Kuota</th>
-                    <th className="px-5 py-3.5">Status</th>
-                    <th className="px-5 py-3.5 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {prodiList.map((row) => (
-                    <tr key={row.id} className="hover:bg-slate-50/70">
-                      <td className="px-5 py-3.5 font-mono text-xs font-bold text-[#1e293b]">
-                        {row.kode_prodi}
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <p className="font-semibold text-[#1e293b]">
-                          {row.nama_prodi}
-                        </p>
-                        <p className="text-xs text-slate-400">{row.fakultas}</p>
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <span className="rounded-lg bg-[#1e293b] px-2.5 py-0.5 text-xs font-bold text-white">
-                          {row.jenjang}
-                        </span>
-                      </td>
-                      <td className="px-5 py-3.5 font-semibold text-slate-700">
-                        {row.kuota} kursi
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <StatusBadge
-                          status={row.is_aktif ? "valid" : "draft"}
-                          labelOverride={row.is_aktif ? "Aktif" : "Nonaktif"}
-                        />
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <div className="flex justify-end gap-2">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => openEditProdi(row)}
-                          >
-                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                            Edit
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="danger"
-                            disabled={isBusy}
-                            onClick={() => void handleDeleteProdi(row.id)}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-[#1e293b]">
+                Nama Dokumen
+              </label>
+              <input
+                type="text"
+                required
+                minLength={VALIDATION_LIMITS.namaPersyaratanMin}
+                maxLength={VALIDATION_LIMITS.namaPersyaratanMax}
+                value={persyaratanForm.nama}
+                onChange={(e) =>
+                  setPersyaratanForm((prev) => ({
+                    ...prev,
+                    nama: e.target.value,
+                  }))
+                }
+                placeholder="Scan Ijazah / SKL SMP"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-[#1e293b]">
+                Format Diizinkan
+              </label>
+              <input
+                type="text"
+                required
+                value={persyaratanForm.format}
+                onChange={(e) =>
+                  setPersyaratanForm((prev) => ({
+                    ...prev,
+                    format: e.target.value,
+                  }))
+                }
+                placeholder="pdf,jpg,png"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none"
+              />
             </div>
           </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-[#1e293b]">
+              Keterangan Tambahan
+            </label>
+            <textarea
+              rows={2}
+              maxLength={VALIDATION_LIMITS.keteranganMax}
+              value={persyaratanForm.keterangan}
+              onChange={(e) =>
+                setPersyaratanForm((prev) => ({
+                  ...prev,
+                  keterangan: e.target.value,
+                }))
+              }
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none"
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-6">
+            <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+              <input
+                type="checkbox"
+                checked={persyaratanForm.wajib}
+                onChange={(e) =>
+                  setPersyaratanForm((prev) => ({
+                    ...prev,
+                    wajib: e.target.checked,
+                  }))
+                }
+                className="h-4 w-4 rounded border-slate-300 text-cyan-600"
+              />
+              Dokumen Wajib Diunggah
+            </label>
+            <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+              <input
+                type="checkbox"
+                checked={persyaratanForm.is_aktif}
+                onChange={(e) =>
+                  setPersyaratanForm((prev) => ({
+                    ...prev,
+                    is_aktif: e.target.checked,
+                  }))
+                }
+                className="h-4 w-4 rounded border-slate-300 text-cyan-600"
+              />
+              Aktif
+            </label>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setPersyaratanModalOpen(false)}
+            >
+              Batal
+            </Button>
+            <Button type="submit" variant="primary" loading={submitting}>
+              Simpan Persyaratan
+            </Button>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Modal Konfirmasi Hapus */}
+      <ModalDialog
+        open={Boolean(confirmDelete)}
+        onClose={() => setConfirmDelete(null)}
+        title="Konfirmasi Hapus Data"
+        subtitle={`Apakah Anda yakin ingin menghapus "${confirmDelete?.label ?? ""}"?`}
+      >
+        <div className="flex justify-end gap-2 pt-2">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => setConfirmDelete(null)}
+          >
+            Batal
+          </Button>
+          <Button
+            type="button"
+            variant="danger"
+            loading={submitting}
+            onClick={executeDelete}
+          >
+            Ya, Hapus
+          </Button>
         </div>
-      )}
+      </ModalDialog>
     </div>
   );
 }

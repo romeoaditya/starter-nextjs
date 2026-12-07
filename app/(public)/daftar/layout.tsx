@@ -1,8 +1,7 @@
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
-import { getCurrentPendaftar } from "@/lib/auth";
+import { getCurrentApplicant } from "@/lib/auth";
 import { getApplicantFlowState } from "@/lib/daftar-guard";
-import { REQUIRED_BERKAS } from "@/lib/spmb";
 import {
   DashboardShell,
   type DashboardNavItem,
@@ -13,26 +12,20 @@ export default async function DaftarLayout({
 }: {
   children: ReactNode;
 }) {
-  const ctx = await getCurrentPendaftar();
-
+  const ctx = await getCurrentApplicant();
   if (!ctx) {
     redirect("/login");
   }
 
-  const flow = await getApplicantFlowState(ctx.pendaftar);
-  const missingBerkasCount =
-    REQUIRED_BERKAS.length - flow.uploadedBerkasCount;
+  const flow = await getApplicantFlowState(ctx.user.id);
+  const missingBerkasCount = Math.max(
+    0,
+    flow.requiredCount - flow.uploadedRequiredCount
+  );
 
   const navItems: DashboardNavItem[] = [
     { href: "/daftar", label: "Dashboard", icon: "dashboard", exact: true },
-    { href: "/daftar/biodata", label: "Biodata", icon: "biodata" },
-    {
-      href: "/daftar/pilih-jalur",
-      label: "Jalur & Prodi",
-      icon: "jalur",
-      disabled: !flow.biodataReady,
-      lockedReason: "Lengkapi biodata terlebih dahulu",
-    },
+    { href: "/daftar/jurusan", label: "Jurusan SMK", icon: "jalur" },
     {
       href: "/daftar/berkas",
       label: "Unggah Berkas",
@@ -41,94 +34,62 @@ export default async function DaftarLayout({
         flow.hasPendaftaran && missingBerkasCount > 0
           ? missingBerkasCount
           : undefined,
-      disabled: !flow.biodataReady || !flow.hasPendaftaran,
-      lockedReason: !flow.biodataReady
-        ? "Lengkapi biodata terlebih dahulu"
-        : "Pilih jalur & program studi terlebih dahulu",
+      disabled: !flow.hasPendaftaran,
+      lockedReason: "Pilih minimal 1 jurusan terlebih dahulu",
     },
     {
       href: "/daftar/pembayaran",
       label: "Pembayaran",
       icon: "pembayaran",
-      disabled:
-        !flow.biodataReady || !flow.hasPendaftaran || !flow.allBerkasUploaded,
-      lockedReason: !flow.biodataReady
-        ? "Lengkapi biodata terlebih dahulu"
-        : !flow.hasPendaftaran
-          ? "Pilih jalur & program studi terlebih dahulu"
-          : "Unggah seluruh 4 berkas wajib terlebih dahulu",
+      disabled: !flow.hasPendaftaran,
+      lockedReason: "Pilih jurusan terlebih dahulu",
     },
     {
       href: "/daftar/status",
-      label: "Status Seleksi",
+      label: "Kartu Peserta",
       icon: "status",
-      disabled: !flow.biodataReady || !flow.hasPendaftaran,
-      lockedReason: !flow.biodataReady
-        ? "Lengkapi biodata terlebih dahulu"
-        : "Pilih jalur & program studi terlebih dahulu",
+      disabled: !flow.hasPendaftaran,
+      lockedReason: "Pilih jurusan terlebih dahulu",
     },
   ];
 
   const displayName =
-    ctx.pendaftar.nama_lengkap ||
-    ctx.session.user.email?.split("@")[0] ||
-    "Pendaftar";
+    ctx.user.nama || ctx.user.email.split("@")[0] || "Pendaftar";
 
   return (
     <DashboardShell
-      brandTitle="SPMB 2026"
-      brandSubtitle="Panel Pendaftar"
+      brandTitle="SMK Tunas Media"
+      brandSubtitle="SPMB Portal Siswa"
       userName={displayName}
-      userEmail={ctx.session.user.email ?? ""}
+      userEmail={ctx.user.email}
       navItems={navItems}
       pageHeaders={{
-        "/daftar/biodata": {
-          title: "Biodata Calon Pendaftar",
+        "/daftar/jurusan": {
+          title: "Daftar Kompetensi Keahlian (Jurusan)",
           subtitle:
-            "Lengkapi data diri, sekolah asal, dan data orang tua Anda.",
-        },
-        "/daftar/pilih-jalur": {
-          title: "Pilih Jalur & Program Studi",
-          subtitle:
-            "Tentukan jalur seleksi dan prodi tujuan untuk mendapatkan nomor pendaftaran.",
+            "Lihat profil jurusan SMK dan pilih maksimal 2 jurusan untuk mendaftar.",
         },
         "/daftar/berkas": {
           title: "Unggah Berkas Persyaratan",
           subtitle:
-            "Format JPG, PNG, atau PDF dengan ukuran maksimum 2MB per berkas.",
+            "Unggah dokumen sesuai format dan batas ukuran masing-masing persyaratan.",
         },
         "/daftar/pembayaran": {
-          title: "Pembayaran Pendaftaran",
+          title: "Checkout & Pembayaran Pendaftaran",
           subtitle:
-            "Selesaikan biaya pendaftaran dan unggah bukti transfer manual.",
+            "Total biaya Rp 50.000 per jurusan pilihan, aktif setelah berkas Terverifikasi.",
         },
         "/daftar/status": {
-          title: "Status Pendaftaran & Seleksi",
+          title: "Status Verifikasi & Kartu Peserta",
           subtitle:
-            "Pantau tahapan verifikasi berkas hingga pengumuman hasil seleksi.",
+            "Pantau verifikasi admin dan cetak Kartu Peserta setelah pembayaran Sukses.",
         },
         "/daftar/profil": {
-          title: "Profil Saya",
-          subtitle: "Informasi akun login dan ringkasan identitas pendaftar.",
+          title: "Profil Calon Siswa",
+          subtitle: "Perbarui nama lengkap, asal sekolah SMP/MTs, dan nomor HP.",
         },
       }}
       profileHref="/daftar/profil"
-      sidebarCardTitle={
-        flow.hasPendaftaran && flow.allBerkasUploaded
-          ? "Progres Seleksi"
-          : "Langkah Berikutnya"
-      }
-      sidebarCardDesc={
-        !flow.biodataReady
-          ? "Isi data diri Anda untuk membuka pemilihan jalur & prodi."
-          : !flow.hasPendaftaran
-            ? "Pilih jalur seleksi & prodi untuk mendapat nomor pendaftaran."
-            : !flow.allBerkasUploaded
-              ? "Lengkapi 4 berkas wajib sebelum melanjutkan pembayaran."
-              : "Cek status verifikasi berkas dan hasil kelulusan terbaru."
-      }
-      sidebarCardHref={flow.nextStepHref}
-      sidebarCardCta={flow.nextStepLabel}
     >
       {children}
     </DashboardShell>
